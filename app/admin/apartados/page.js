@@ -120,10 +120,13 @@ function Catalogo({
   agregar,
   bloqueado,
   porReferencia = false,
+  items,
   anexar,
   telefono,
 }) {
   const [cantidades, setCantidades] = useState({});
+  const [procesando, setProcesando] = useState("");
+  const buscador = useRef(null);
   const [q, setQ] = useState(""),
     [offset, setOffset] = useState(0),
     [productos, setProductos] = useState([]),
@@ -165,41 +168,60 @@ function Catalogo({
       60000,
     );
   }, [q, offset, revision, porReferencia]);
+  function cantidadPara(clave, valor) {
+    setCantidades((actual) => ({ ...actual, [clave]: valor }));
+  }
+  async function elegir(producto, cantidad) {
+    if (procesando || bloqueado) return;
+    setProcesando(producto.clave);
+    setAviso("");
+    try {
+      if (porReferencia) {
+        if (await anexar(producto, cantidad)) {
+          cantidadPara(producto.clave, 1);
+          setQ("");
+          buscador.current?.focus({ preventScroll: true });
+          window.scrollTo(0, 0);
+        }
+      } else if (await agregar(producto, cantidad)) {
+        cantidadPara(producto.clave, 1);
+        setAviso("Agregaste " + cantidad + " ud. de " + producto.referencia + " a tu selección.");
+      }
+    } finally {
+      setProcesando("");
+    }
+  }
+  const seleccionadas = new Map(items.map((i) => [i.clave, i.cantidad]));
+  const ocupado = bloqueado || Boolean(procesando);
   return (
-    <section className="ap-panel">
-      <h2>
-        {porReferencia
-          ? "Anexar por referencia"
-          : "Buscar productos para apartar"}
-      </h2>
+    <section
+      className="ap-panel"
+      aria-label={porReferencia ? "Agregar por referencia" : "Catálogo de productos"}
+    >
       <label className={"ap-field" + (porReferencia ? " ap-referencia" : "")}>
-        {porReferencia
-          ? "Referencia del accesorio"
-          : "Referencia, letra o nombre"}
+        {porReferencia ? "Número o referencia del accesorio" : "Buscar en el catálogo"}
         <input
+          ref={buscador}
           type="search"
           maxLength={80}
           value={q}
           autoFocus={porReferencia}
-          autoCapitalize="characters"
-          placeholder={
-            porReferencia ? "Ej. 469 o RA469" : "Ej. 469, RA7789 o collar letra"
-          }
+          readOnly={porReferencia && ocupado}
+          autoCapitalize={porReferencia ? "characters" : "none"}
+          placeholder={porReferencia ? "Ej. 469 o RA469" : "Nombre o referencia del producto"}
           onChange={(e) => {
             setQ(e.target.value);
             setOffset(0);
+            setAviso("");
           }}
         />
       </label>
-      {porReferencia && (
-        <p className="ap-nota-anexo">
-          Al agregar, reservamos esas unidades para ti y las contamos como
-          vendidas. En el detalle verás cuándo las guardemos en tu apartado.
-        </p>
-      )}
-      <div role="status" className="ap-live">
-        {aviso}
-      </div>
+      <p className="ap-ayuda-busqueda">
+        {porReferencia
+          ? "Al tocar «Agregar al apartado», reservamos las unidades para ti y las contamos como vendidas."
+          : "Selecciona los productos y revisa las cantidades antes de confirmar."}
+      </p>
+      <div role="status" className="ap-sr">{aviso}</div>
       {carga ? (
         <p role="status">Buscando productos…</p>
       ) : error ? (
@@ -219,76 +241,82 @@ function Catalogo({
             </>
           )}
           <div className="ap-catalogo">
-            {(porReferencia ? productos : productos.slice(0, 24)).map((p) => (
-              <article className="ap-producto" key={p.clave}>
-                <Foto p={p} />
-                <div>
-                  <small>{p.referencia}</small>
-                  <strong>{p.nombre}</strong>
-                  <Precios p={p} />
-                </div>
-                <div className="ap-elegir">
-                  {porReferencia && (
-                    <label className="ap-field">
-                      Cantidad
-                      <input
-                        type="number"
-                        min="1"
-                        max="999"
-                        step="1"
-                        inputMode="numeric"
-                        aria-label={"Unidades para anexar de " + p.referencia}
-                        value={cantidades[p.clave] ?? 1}
-                        onChange={(e) =>
-                          setCantidades({
-                            ...cantidades,
-                            [p.clave]: e.target.value,
-                          })
-                        }
-                      />
-                    </label>
-                  )}
-                  <button
-                    disabled={
-                      bloqueado ||
-                      (porReferencia &&
-                        (!Number.isInteger(Number(cantidades[p.clave] ?? 1)) ||
-                          Number(cantidades[p.clave] ?? 1) < 1 ||
-                          Number(cantidades[p.clave] ?? 1) > 999))
-                    }
-                    aria-label={
-                      (porReferencia
-                        ? "Agregar a mi apartado · "
-                        : "Agregar ") + p.referencia
-                    }
-                    onClick={async () => {
-                      setAviso("");
-                      if (porReferencia) {
-                        anexar(p, Number(cantidades[p.clave] ?? 1));
-                      } else if (await agregar(p)) {
-                        setAviso("Agregado a la selección: " + p.referencia);
-                      }
-                    }}
-                  >
-                    {porReferencia ? "Agregar a mi apartado" : "+ Agregar"}
-                  </button>
-                </div>
-              </article>
-            ))}
+            {(porReferencia ? productos : productos.slice(0, 24)).map((p) => {
+              const valor = cantidades[p.clave] ?? 1;
+              const cantidad = Number(valor);
+              const valida = Number.isInteger(cantidad) && cantidad >= 1 && cantidad <= 999;
+              const enBorrador = porReferencia ? 0 : seleccionadas.get(p.clave) || 0;
+              const accion = porReferencia
+                ? "Agregar al apartado"
+                : enBorrador ? "Agregar más" : "Seleccionar";
+              return (
+                <article
+                  className="ap-producto"
+                  key={p.clave}
+                  aria-label={"Producto " + p.referencia}
+                >
+                  <Foto p={p} />
+                  <div>
+                    <small className="ap-ref">{p.referencia}</small>
+                    <strong>{p.nombre}</strong>
+                    <Precios p={p} />
+                    {enBorrador > 0 && (
+                      <span className="ap-en-seleccion">✓ {enBorrador} en tu selección</span>
+                    )}
+                  </div>
+                  <div className="ap-elegir">
+                    <div>
+                      <span className="ap-rotulo-cantidad">Cantidad</span>
+                      <div className="ap-contador" role="group" aria-label={"Unidades de " + p.referencia}>
+                        <button
+                          type="button"
+                          aria-label={"Restar una unidad de " + p.referencia}
+                          disabled={ocupado || !valida || cantidad <= 1}
+                          onClick={() => cantidadPara(p.clave, cantidad - 1)}
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          max="999"
+                          step="1"
+                          inputMode="numeric"
+                          aria-label={"Cantidad de " + p.referencia}
+                          value={valor}
+                          disabled={ocupado}
+                          onChange={(e) => cantidadPara(p.clave, e.target.value)}
+                        />
+                        <button
+                          type="button"
+                          aria-label={"Sumar una unidad de " + p.referencia}
+                          disabled={ocupado || cantidad >= 999}
+                          onClick={() => cantidadPara(p.clave, valida ? cantidad + 1 : 1)}
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                    <button
+                      className="ca-primary ap-elegir-boton"
+                      aria-label={accion + " · " + p.referencia}
+                      disabled={ocupado || !valida}
+                      onClick={() => elegir(p, cantidad)}
+                    >
+                      {procesando === p.clave ? "Agregando…" : accion}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
           {!porReferencia && (offset > 0 || productos.length > 24) && (
             <div className="ap-pag">
-              <button
-                disabled={!offset}
-                onClick={() => setOffset((n) => Math.max(0, n - 24))}
-              >
+              <button disabled={!offset} onClick={() => setOffset((n) => Math.max(0, n - 24))}>
                 Anterior
               </button>
               <span>Página {1 + offset / 24}</span>
-              <button
-                disabled={productos.length <= 24}
-                onClick={() => setOffset((n) => n + 24)}
-              >
+              <button disabled={productos.length <= 24} onClick={() => setOffset((n) => n + 24)}>
                 Siguiente
               </button>
             </div>
@@ -298,96 +326,98 @@ function Catalogo({
     </section>
   );
 }
-function FichaApartado({ doc, completo = false, actualizarEntrega }) {
+function FichaApartado({
+  doc,
+  completo = false,
+  agregar,
+  guardarFicha,
+  actualizarEntrega,
+  children,
+}) {
   const unidades = completo
     ? doc.productos.reduce((n, p) => n + p.cantidad, 0)
     : doc.unidades;
+  const total = completo ? suma(doc.productos) : doc.total;
+  const abierto = doc.estado === "Abierto";
   return (
     <>
-      <div className="ap-identidad">
+      <header className="ap-cabecera">
         <div>
-          <small>Número de apartado</small>
+          <small>Apartado</small>
           <h2>{doc.codigo}</h2>
         </div>
-        <span className="ap-estado">{doc.estado}</span>
-      </div>
-      <dl className="ap-datos">
+        <span className={"ap-estado" + (abierto ? " ap-estado-abierto" : "")}>
+          {doc.estado}
+        </span>
+      </header>
+      <dl className="ap-cifras">
         <div>
-          <dt>Forma de pago</dt>
-          <dd>
-            {pagosApartado[doc.forma_pago] ||
-              (doc.forma_pago === "COTIZACION" ? "Cotización" : "Por definir")}
-          </dd>
+          <dt>Total al por mayor</dt>
+          <dd>{pesos(total)}</dd>
         </div>
-        <div>
-          <dt>Transportadora</dt>
-          <dd>
-            {doc.forma_pago === "RECOGE_EN_LOCAL"
-              ? "Recogida en el local"
-              : empresasApartado[doc.transportadora] || "Por elegir"}
-          </dd>
-        </div>
-        <div>
-          <dt>Fecha de inicio</dt>
-          <dd>{fecha(doc.fecha)}</dd>
-        </div>
-        <div>
-          <dt>Último producto agregado</dt>
-          <dd>{fecha(doc.ultimo_producto_en)}</dd>
-        </div>
-        {completo && (
-          <div>
-            <dt>Vencimiento</dt>
-            <dd>
-              {doc.vence_en ? fecha(doc.vence_en) : "Sin fecha programada"}
-            </dd>
-          </div>
-        )}
         <div>
           <dt>Unidades apartadas</dt>
           <dd>{unidades}</dd>
         </div>
-        <div>
-          <dt>Total al por mayor</dt>
-          <dd>{pesos(completo ? suma(doc.productos) : doc.total)}</dd>
-        </div>
       </dl>
-      <EditarEntrega
-        doc={doc}
-        total={completo ? suma(doc.productos) : doc.total}
-        pedir={pedir}
-        actualizar={actualizarEntrega}
-      />
+      <div className="ap-acciones-doc">
+        {agregar && (
+          <button className="ca-primary ap-agregar" onClick={() => agregar(doc.id)}>
+            <span aria-hidden="true">＋</span> Agregar productos
+          </button>
+        )}
+        <div className="ap-secundarias">
+          {agregar && (
+            <button onClick={() => agregar(doc.id, "referencia")}>
+              Agregar por referencia
+            </button>
+          )}
+          {children}
+        </div>
+      </div>
+      <details className="ap-desplegable">
+        <summary>Pago, entrega y mis datos</summary>
+        <div className="ap-desplegado">
+          <dl className="ap-datos">
+            <div>
+              <dt>Forma de pago</dt>
+              <dd>{pagosApartado[doc.forma_pago] ||
+                (doc.forma_pago === "COTIZACION" ? "Cotización" : "Por definir")}</dd>
+            </div>
+            <div>
+              <dt>Transportadora</dt>
+              <dd>{doc.forma_pago === "RECOGE_EN_LOCAL"
+                ? "Recogida en el local"
+                : empresasApartado[doc.transportadora] || "Por elegir"}</dd>
+            </div>
+            <div>
+              <dt>Fecha de inicio</dt>
+              <dd>{fecha(doc.fecha)}</dd>
+            </div>
+            <div>
+              <dt>Último producto agregado</dt>
+              <dd>{fecha(doc.ultimo_producto_en)}</dd>
+            </div>
+            {completo && (
+              <div>
+                <dt>Vencimiento</dt>
+                <dd>{doc.vence_en ? fecha(doc.vence_en) : "Sin fecha programada"}</dd>
+              </div>
+            )}
+          </dl>
+          <EditarEntrega doc={doc} total={total} pedir={pedir} actualizar={actualizarEntrega} />
+          <FichaCliente doc={doc} pedir={pedir} guardar={guardarFicha} />
+        </div>
+      </details>
     </>
   );
 }
-function TarjetaApartado({
-  doc,
-  ver,
-  agregar,
-  guardarFicha,
-  actualizarEntrega,
-}) {
+function TarjetaApartado({ doc, ver, ...acciones }) {
   return (
-    <article
-      className="ap-panel ap-tarjeta"
-      aria-label={"Apartado " + doc.codigo}
-    >
-      <FichaApartado doc={doc} actualizarEntrega={actualizarEntrega} />
-      <FichaCliente doc={doc} pedir={pedir} guardar={guardarFicha} />
-      <div className="ap-acciones">
-        <button className="ca-primary" onClick={() => ver(doc.id)}>
-          Ver detalles
-        </button>
-        {agregar && (
-          <>
-            <button onClick={() => agregar(doc.id, "referencia")}>
-              Anexar por referencia
-            </button>
-            <button onClick={() => agregar(doc.id)}>Agregar productos</button>
-          </>
-        )}
-      </div>
+    <article className="ap-panel ap-tarjeta" aria-label={"Apartado " + doc.codigo}>
+      <FichaApartado doc={doc} {...acciones}>
+        <button onClick={() => ver(doc.id)}>Ver detalles</button>
+      </FichaApartado>
     </article>
   );
 }
@@ -442,30 +472,18 @@ function DescargarPdf({ doc }) {
     </>
   );
 }
-function Detalle({ doc, cerrar, agregar, guardarFicha, actualizarEntrega }) {
+function Detalle({ doc, agregar, guardarFicha, actualizarEntrega }) {
   return (
     <section className="ap-panel ap-detalle">
-      <button className="ap-regresar" onClick={cerrar}>
-        ← Volver a mis apartados
-      </button>
-      <FichaApartado doc={doc} completo actualizarEntrega={actualizarEntrega} />
-      <FichaCliente doc={doc} pedir={pedir} guardar={guardarFicha} />
-      <div className="ap-acciones">
-        {agregar && (
-          <>
-            <button
-              className="ca-primary"
-              onClick={() => agregar(doc.id, "referencia")}
-            >
-              Anexar por referencia
-            </button>
-            <button onClick={() => agregar(doc.id)}>
-              Agregar productos a {doc.codigo}
-            </button>
-          </>
-        )}
+      <FichaApartado
+        doc={doc}
+        completo
+        agregar={agregar}
+        guardarFicha={guardarFicha}
+        actualizarEntrega={actualizarEntrega}
+      >
         <DescargarPdf doc={doc} />
-      </div>
+      </FichaApartado>
       <h3 className="ap-titulo-productos">Productos de tu apartado</h3>
       {!doc.productos.length && (
         <p>Este apartado todavía no tiene productos registrados.</p>
@@ -670,10 +688,11 @@ export default function Apartados() {
       (!encontrado && items.length >= 250)
     ) {
       setError("Alcanzaste el límite de esta selección.");
-      return;
+      return false;
     }
     const nuevaCantidad = (encontrado?.cantidad || 0) + cantidad;
     busy.current = true;
+    setEnviando(true);
     try {
       const [vigente] = await revisar(
         [{ ...p, cantidad: nuevaCantidad }],
@@ -706,6 +725,7 @@ export default function Apartados() {
       return false;
     } finally {
       busy.current = false;
+      setEnviando(false);
     }
   }
   async function ver(id) {
@@ -746,6 +766,7 @@ export default function Apartados() {
       codigo: elegido.codigo,
     };
     const key = claveAnexo(resumen.cliente);
+    let agregado = false;
     busy.current = true;
     setEnviando(true);
     setError("");
@@ -754,7 +775,6 @@ export default function Apartados() {
       // The direct item is independent of both the wholesale cart and its draft.
       // Keep its request ID in this tab across reloads and sign-in.
       sessionStorage.setItem(key, JSON.stringify(intento));
-      setAnexo(intento);
     } catch {
       setError(
         "No pudimos preparar el envío en este dispositivo. Inténtalo de nuevo.",
@@ -765,6 +785,7 @@ export default function Apartados() {
     }
     try {
       await pedir(api, intento);
+      agregado = true;
       sessionStorage.removeItem(key);
       setAnexo(null);
       setMensaje(
@@ -780,6 +801,7 @@ export default function Apartados() {
     } catch (e) {
       if (e.status === 401) return;
       if (!e.status || e.status >= 500) {
+        setAnexo(intento);
         setError(
           "No recibimos la confirmación. Comprueba el envío para saber si el accesorio quedó anexado.",
         );
@@ -807,6 +829,7 @@ export default function Apartados() {
     } catch {
       /* The saved result is already known. */
     }
+    return agregado;
   }
   async function confirmar() {
     if (bloqueado) return;
@@ -982,16 +1005,13 @@ export default function Apartados() {
       15000,
     );
   }, [idDetalle, estadoDetalle]);
-  const formularioInicio = !abiertos.length && !anexo && (
-    <section className="ap-panel ap-entrega">
-      <h2>Pago y entrega</h2>
-      <CamposEntrega
-        valor={pendiente?.entrega || entregaNueva}
-        total={totalSeleccion}
-        cambiar={setEntregaNueva}
-        disabled={fijo}
-      />
-    </section>
+  const camposInicio = !abiertos.length && !anexo && (
+    <CamposEntrega
+      valor={pendiente?.entrega || entregaNueva}
+      total={totalSeleccion}
+      cambiar={setEntregaNueva}
+      disabled={fijo}
+    />
   );
   const sinDestino = abiertos.length > 1 && !destino;
   useEffect(() => {
@@ -1112,18 +1132,30 @@ export default function Apartados() {
     setTab("resumen");
     window.scrollTo(0, 0);
   }
+  const preparando = resumen && !cargando && !detalle && !bloqueado && tab !== "resumen";
+  const unidadesSeleccion = items.reduce((n, i) => n + i.cantidad, 0);
+  let titulo = "Mis apartados";
+  if (detalle) titulo = "Detalle del apartado";
+  else if (preparando) {
+    if (tab === "seleccion") titulo = "Revisar selección";
+    else titulo = abiertos.length ? "Agregar productos" : "Iniciar apartado";
+  }
+
   return (
     <main className="ca-shell ap-shell">
       <header className="ca-header">
         <div className="ca-header-inner">
-          <a className="ap-back" href="/admin">
-            ← Mi tienda
-          </a>
+          {detalle || preparando ? (
+            <button type="button" className="ap-back" disabled={fijo} onClick={volver}>← Mis apartados</button>
+          ) : (
+            <a className="ap-back" href="/admin">← Mi tienda</a>
+          )}
           <InstalarPortal />
         </div>
       </header>
       <div className="ap-wrap">
-        <h1>Mis apartados</h1>
+        <h1>{titulo}</h1>
+        {preparando && elegido && <p className="ap-destino">Apartado <b>{elegido.codigo}</b></p>}
         {cargando && <p role="status">Consultando tus apartados…</p>}
         {error && (
           <div role="alert" className="ca-notice ca-error">
@@ -1164,7 +1196,6 @@ export default function Apartados() {
                 doc={detalle}
                 guardarFicha={guardarFicha}
                 actualizarEntrega={actualizarEntrega}
-                cerrar={volver}
                 agregar={
                   detalle.estado === "Abierto" && !bloqueado && !fijo
                     ? preparar
@@ -1200,11 +1231,7 @@ export default function Apartados() {
                       </section>
                     ) : (
                       <section aria-label="Apartados abiertos">
-                        <h2 className="ap-subtitulo">
-                          {abiertos.length === 1
-                            ? "Tu apartado abierto"
-                            : "Tus apartados abiertos"}
-                        </h2>
+                        {abiertos.length > 1 && <h2 className="ap-subtitulo">Tus apartados abiertos</h2>}
                         {abiertos.map((a) => (
                           <TarjetaApartado
                             key={a.id}
@@ -1220,7 +1247,7 @@ export default function Apartados() {
                     {!!items.length && !bloqueado && (
                       <div className="ap-borrador">
                         <span>Tienes productos pendientes de confirmar.</span>
-                        <button onClick={() => setTab("seleccion")}>
+                        <button onClick={() => preparar(destino, "seleccion")}>
                           Revisar mi selección
                         </button>
                       </div>
@@ -1237,44 +1264,37 @@ export default function Apartados() {
                 )}
                 {tab !== "resumen" && !bloqueado && (
                   <>
-                    <div className="ap-flujo">
-                      {!fijo && (
-                        <button className="ap-regresar" onClick={volver}>
-                          ← Volver a mis apartados
-                        </button>
-                      )}
-                      <h2>
-                        {elegido
-                          ? "Agregar productos a " + elegido.codigo
-                          : abiertos.length
-                            ? "Agregar a un apartado"
-                            : "Iniciar apartado"}
-                      </h2>
-                      {tab === "buscar" && (
-                        <p>
-                          Agrega las referencias que necesitas y abre «Revisar
-                          selección» para confirmarlas.
-                        </p>
-                      )}
-                    </div>
-                    {tab !== "seleccion" && formularioInicio}
                     <nav className="ap-tabs" aria-label="Preparar apartado">
-                      <button
-                        disabled={Boolean(anexo)}
-                        aria-pressed={tab === "seleccion"}
-                        onClick={() => setTab("seleccion")}
-                      >
-                        Mi selección (
-                        {items.reduce((n, i) => n + i.cantidad, 0)})
-                      </button>
                       <button
                         disabled={fijo}
                         aria-pressed={tab === "buscar"}
-                        onClick={() => setTab("buscar")}
+                        onClick={() => preparar(destino)}
                       >
-                        Buscar productos
+                        Catálogo
+                      </button>
+                      {elegido && (
+                        <button
+                          disabled={fijo}
+                          aria-pressed={tab === "referencia"}
+                          onClick={() => preparar(destino, "referencia")}
+                        >
+                          Por referencia
+                        </button>
+                      )}
+                      <button
+                        disabled={fijo}
+                        aria-pressed={tab === "seleccion"}
+                        onClick={() => preparar(destino, "seleccion")}
+                      >
+                        Mi selección <span className="ap-tab-cuenta">{unidadesSeleccion}</span>
                       </button>
                     </nav>
+                    {tab === "buscar" && camposInicio && (
+                      <details className="ap-desplegable ap-opciones-inicio">
+                        <summary>Elegir pago y entrega</summary>
+                        {camposInicio}
+                      </details>
+                    )}
                     {anexo ? (
                       <section className="ap-panel">
                         <h2>
@@ -1291,7 +1311,7 @@ export default function Apartados() {
                           </button>
                         )}
                       </section>
-                    ) : (tab === "buscar" || tab === "referencia") && !fijo ? (
+                    ) : (tab === "buscar" || tab === "referencia") && !pendiente ? (
                       <>
                         <Catalogo
                           key={tab}
@@ -1299,23 +1319,23 @@ export default function Apartados() {
                           porReferencia={tab === "referencia"}
                           telefono={resumen.whatsapp_ra}
                           agregar={agregar}
-                          bloqueado={bloqueado}
+                          items={items}
+                          bloqueado={fijo || bloqueado}
                         />
                         {tab === "buscar" && items.length > 0 && (
                           <button
                             className="ap-sticky ca-primary"
-                            onClick={() => {
-                              setTab("seleccion");
-                              window.scrollTo(0, 0);
-                            }}
+                            disabled={fijo}
+                            onClick={() => preparar(destino, "seleccion")}
                           >
-                            Revisar selección · {pesos(suma(items))} →
+                            <span>Revisar selección →</span>
+                            <span>{unidadesSeleccion} {unidadesSeleccion === 1 ? "ud." : "uds."} · {pesos(totalSeleccion)}</span>
                           </button>
                         )}
                       </>
                     ) : (
                       <section className="ap-panel">
-                        <h2>Revisa tu selección</h2>
+                        <h2>{items.length ? "Productos seleccionados" : "Tu selección está vacía"}</h2>
                         {!items.length ? (
                           <>
                             <p>
@@ -1323,7 +1343,7 @@ export default function Apartados() {
                             </p>
                             <button
                               className="ca-primary"
-                              onClick={() => setTab("buscar")}
+                              onClick={() => preparar(destino)}
                             >
                               Buscar productos
                             </button>{" "}
@@ -1439,7 +1459,12 @@ export default function Apartados() {
                                 </p>
                               )
                             )}
-                            {formularioInicio}
+                            {camposInicio && (
+                              <section className="ap-entrega-inicio">
+                                <h3>Pago y entrega</h3>
+                                {camposInicio}
+                              </section>
+                            )}
                             <div className="ap-compromiso">
                               <h3>Los guardamos para ti</h3>
                               <p>
@@ -1465,7 +1490,7 @@ export default function Apartados() {
                               }
                               onClick={confirmar}
                             >
-                              {enviando
+                              {enviando && pendiente
                                 ? "Confirmando…"
                                 : pendiente
                                   ? "Comprobar envío"
