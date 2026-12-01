@@ -272,8 +272,10 @@ export default function AdminPage() {
   const secciones = [
     ["inicio", "Inicio"], ["productos", "Productos"], ...(puedeApartar ? [["apartados", "Mis apartados"]] : []),
     ["tienda", "Mi tienda"], ["anuncios", "Avisos"], ["compartir", "Compartir"],
+    ["catalogos", "Descargue los catálogos en PDF actualizados"],
   ];
   function navegar(id) {
+    if (id === "catalogos") { router.push("/admin/catalogos"); return; }
     if (id === "productos") { verProductos(); return; }
     if (id === "apartados") { router.push("/admin/apartados"); return; }
     setSeccionActiva(id);
@@ -340,6 +342,9 @@ export default function AdminPage() {
           <aside className="ca-tip"><strong>¿Es tu primera vez?</strong>
             <p>Revisa tus precios, agrega el logo de tu negocio y abre «Ver mi catálogo» para comprobar cómo lo verán tus clientes.</p>
             <button className="ca-text-button" onClick={verProductos}>Empezar con mis productos →</button></aside>
+          <section className="ca-announcements ca-apartado-entry"><div><h2>Descargue los catálogos en PDF actualizados</h2>
+            <p>Acero por mayor, con precios sugeridos o sin precios.</p></div>
+            <a className="ca-primary" href="/admin/catalogos">Ver catálogos PDF →</a></section>
         </>}
         <div className="ca-editor">
           {seccionActiva === "tienda" && <EditorTienda tienda={tienda} onActualizada={setTienda}

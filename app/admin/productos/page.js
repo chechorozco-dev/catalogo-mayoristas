@@ -4,10 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import FotoOptimizada from "../../components/FotoOptimizada";
 import { formatoPrecio } from "../../../lib/catalogo/formatos.mjs";
-import { recibirPdfConProgreso } from "../../../lib/catalogo/pdf-progress.mjs";
-import {
-  MATERIALES_PDF, TIPOS_PDF, esSeleccionPdfValida,
-} from "../../../lib/catalogo/pdf-filtros.mjs";
 import { estadoPublicacionProducto, claveProducto } from "../../../lib/catalogo/publicacion.mjs";
 import { GaleriaProducto, VisorImagen } from "./components/GaleriasProducto";
 import EditorPrecios from "./components/EditorPrecios";
@@ -60,19 +56,6 @@ export default function ProductosMayoristaPage() {
 
   const [menuAbierto, setMenuAbierto] =
     useState(false);
-    const [
-  configuradorPdfAbierto,
-  setConfiguradorPdfAbierto,
-] = useState(false);
-   const [materialPdf, setMaterialPdf] = useState("");
-   const [tipoPdf, setTipoPdf] = useState("");
-   const [
-  generandoPdf,
-  setGenerandoPdf,
-] = useState(false);
-  const [porcentajePdf, setPorcentajePdf] = useState(0);
-  const [etapaPdf, setEtapaPdf] = useState("Preparando el catálogo");
-
   const [visor, setVisor] =
     useState(null);
 
@@ -1234,42 +1217,6 @@ async function publicarProductoAhora(productoId) {
     });
   }
 
-  async function descargarCatalogoPdf() {
-    if (generandoPdf || !esSeleccionPdfValida(materialPdf, tipoPdf)) return;
-    setGenerandoPdf(true);
-    setPorcentajePdf(0);
-    setEtapaPdf("Preparando el catálogo");
-
-    try {
-      const response = await fetch("/api/catalogo-pdf?progreso=1", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ material: materialPdf, tipo: tipoPdf }),
-      });
-      const blob = await recibirPdfConProgreso(response, ({ percent, etapa }) => {
-        setPorcentajePdf(percent);
-        setEtapaPdf(etapa);
-      });
-
-      const url = window.URL.createObjectURL(blob);
-      const enlace = document.createElement("a");
-      enlace.href = url;
-      const nombreMaterial = materialPdf.toLowerCase();
-      const nombreTipo = tipoPdf.toLowerCase().normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-");
-      enlace.download = `catalogo-${nombreMaterial}-${nombreTipo}.pdf`;
-      document.body.appendChild(enlace);
-      enlace.click();
-      enlace.remove();
-      window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
-    } catch (error) {
-      console.error("Error generando PDF:", error);
-      window.alert(error.message || "No pudimos generar el catálogo PDF.");
-    } finally {
-      setGenerandoPdf(false);
-    }
-  }
-
   /* =======================================================
      CARGANDO
   ======================================================= */
@@ -1305,84 +1252,6 @@ async function publicarProductoAhora(productoId) {
           color: #666;
           font-size: 18px;
         }
-        .pdf-loading-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(0, 0, 0, 0.48);
-  backdrop-filter: blur(3px);
-}
-
-.pdf-loading-card {
-  width: 100%;
-  max-width: 390px;
-  padding: 28px 24px;
-  border-radius: 20px;
-  background: #ffffff;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
-  text-align: center;
-}
-
-.pdf-loading-icon {
-  margin-bottom: 10px;
-  font-size: 38px;
-}
-
-.pdf-loading-card h3 {
-  margin: 0 0 8px;
-  color: #222;
-  font-size: 20px;
-  font-weight: 800;
-}
-
-.pdf-loading-card p {
-  margin: 0;
-  color: #666;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.pdf-loading-card span {
-  display: block;
-  margin-top: 13px;
-  color: #888;
-  font-size: 12px;
-}
-
-.pdf-loading-bar {
-  position: relative;
-  width: 100%;
-  height: 8px;
-  margin-top: 22px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: #eeeeee;
-}
-
-.pdf-loading-progress {
-  height: 100%;
-  border-radius: 999px;
-  background: #6f45a0;
-  transition: width 0.2s ease-out;
-}
-
-.pdf-loading-percent {
-  display: block;
-  margin-top: 13px;
-  font-size: 25px;
-  color: #6f45a0;
-  font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.pdf-loading-etapa {
-  min-height: 42px;
-}
-
         .page {
           min-height: 100vh;
           padding: 25px 18px 60px;
@@ -1582,240 +1451,6 @@ async function publicarProductoAhora(productoId) {
 .pdf-catalog-icon {
   font-size: 18px;
   line-height: 1;
-}/* =================================================
-   CONFIGURADOR CATÁLOGO PDF
-================================================= */
-
-.pdf-modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 30000;
-
-  background: rgba(0, 0, 0, 0.5);
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  padding: 18px;
-}
-
-.pdf-modal {
-  width: 100%;
-  max-width: 520px;
-  max-height: calc(100dvh - 36px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-
-  background: white;
-  border-radius: 20px;
-
-  padding: 22px;
-
-  box-shadow:
-    0 20px 60px rgba(0, 0, 0, 0.25);
-}
-
-.pdf-modal-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 15px;
-
-  margin-bottom: 20px;
-}
-
-.pdf-modal-header h2 {
-  margin: 0;
-  font-size: 23px;
-}
-
-.pdf-modal-header p {
-  margin: 6px 0 0;
-  color: #777;
-  font-size: 13px;
-  line-height: 1.4;
-}
-
-.pdf-modal-close {
-  width: 38px;
-  height: 38px;
-
-  flex: 0 0 38px;
-
-  border: none;
-  border-radius: 50%;
-
-  background: #f3f3f3;
-
-  cursor: pointer;
-  font-size: 16px;
-}
-
-.pdf-option {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 15px;
-
-  padding: 15px;
-
-  margin-bottom: 10px;
-
-  border: 1px solid #e8e8e8;
-  border-radius: 13px;
-
-  background: #fafafa;
-}
-
-.pdf-option strong {
-  display: block;
-  color: #222;
-  font-size: 14px;
-}
-
-.pdf-option p {
-  margin: 5px 0 0;
-
-  color: #777;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.pdf-check {
-  width: 28px;
-  height: 28px;
-
-  flex: 0 0 28px;
-
-  border-radius: 50%;
-
-  background: #318553;
-  color: white;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  font-size: 14px;
-  font-weight: 900;
-}
-
-.pdf-preview-info {
-  margin-top: 17px;
-
-  padding: 15px;
-
-  background: #f6effb;
-  border-radius: 13px;
-
-  color: #5f4277;
-}
-
-.pdf-preview-info strong {
-  font-size: 14px;
-}
-
-.pdf-preview-info p {
-  margin: 5px 0 0;
-
-  font-size: 12px;
-  line-height: 1.45;
-}
-.pdf-category-section {
-  margin-bottom: 16px;
-  padding: 15px;
-  border: 1px solid #e8e8e8;
-  border-radius: 13px;
-  background: #fafafa;
-}
-
-.pdf-category-title {
-  display: block;
-  color: #222;
-  font-size: 14px;
-}
-
-.pdf-category-description {
-  margin: 5px 0 12px;
-  color: #777;
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.pdf-category-select {
-  width: 100%;
-  height: 46px;
-  padding: 0 12px;
-
-  border: 1px solid #d8d8d8;
-  border-radius: 10px;
-
-  background: #fff;
-  color: #222;
-
-  font-size: 14px;
-  font-weight: 700;
-
-  outline: none;
-  cursor: pointer;
-}
-
-.pdf-category-select:focus {
-  border-color: #6f45a0;
-}
-
-.pdf-category-select:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
-
-.pdf-material-options {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.pdf-material-button {
-  min-height: 48px;
-  padding: 8px 5px;
-  border: 1px solid #ddd5df;
-  border-radius: 10px;
-  background: white;
-  font-size: 12px;
-  font-weight: 700;
-  color: #403748;
-  cursor: pointer;
-}
-
-.pdf-material-button.active {
-  color: #512b72;
-  border-color: #8153a0;
-  background: #f3eaf9;
-  box-shadow: inset 0 0 0 1px #8153a0;
-}
-
-.pdf-generate-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.pdf-generate-button {
-  width: 100%;
-
-  margin-top: 18px;
-  padding: 15px;
-
-  border: none;
-  border-radius: 12px;
-
-  background: #222;
-  color: white;
-
-  cursor: pointer;
-
-  font-size: 15px;
-  font-weight: 800;
 }
         /* =================================================
            BOTÓN CARRITO SUPERIOR
@@ -3843,160 +3478,7 @@ async function publicarProductoAhora(productoId) {
       </strong>
     </button>
   )}
-  {/* ===================================================
-    CONFIGURADOR DEL CATÁLOGO PDF
-=================================================== */}
-
-{configuradorPdfAbierto && (
-  <div
-    className="pdf-modal-overlay"
-    onClick={() =>
-      setConfiguradorPdfAbierto(false)
-    }
-  >
-    <div
-      className="pdf-modal"
-      onClick={(e) => e.stopPropagation()}
-    >
-      <div className="pdf-modal-header">
-        <div>
-          <h2>Crear catálogo PDF</h2>
-
-          <p>
-            Configura cómo quieres presentar tus productos.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          className="pdf-modal-close"
-          onClick={() =>
-            setConfiguradorPdfAbierto(false)
-          }
-        >
-          ✕
-        </button>
-      </div>
-<div className="pdf-category-section">
-  <strong className="pdf-category-title">1. Selecciona el material</strong>
-  <p className="pdf-category-description">
-    Elige Rodio, Acero o los dos materiales.
-  </p>
-  <div className="pdf-material-options" role="group" aria-label="Material del catálogo">
-    {MATERIALES_PDF.map((material) => (
-      <button
-        key={material.id}
-        type="button"
-        className={`pdf-material-button ${materialPdf === material.id ? "active" : ""}`}
-        aria-pressed={materialPdf === material.id}
-        onClick={() => setMaterialPdf(material.id)}
-      >
-        {material.nombre}
-      </button>
-    ))}
-  </div>
-</div>
-
-<div className="pdf-category-section">
-  <label htmlFor="pdf-tipo" className="pdf-category-title">
-    2. Selecciona el tipo de producto
-  </label>
-  <p className="pdf-category-description">
-    Solo aparecerán productos del material y tipo elegidos.
-  </p>
-  <select
-    id="pdf-tipo"
-    className="pdf-category-select"
-    value={tipoPdf}
-    disabled={!materialPdf}
-    onChange={(e) => setTipoPdf(e.target.value)}
-    required
-  >
-    <option value="">Selecciona una categoría</option>
-    {TIPOS_PDF.map((tipo) => (
-      <option key={tipo.id} value={tipo.id}>{tipo.nombre}</option>
-    ))}
-  </select>
-</div>
-
-      <div className="pdf-option">
-        <div>
-          <strong>👁️ Productos de mi catálogo</strong>
-
-          <p>
-            Solo incluiremos los productos que tienes visibles para tus clientes.
-          </p>
-        </div>
-
-        <span className="pdf-check">✓</span>
-      </div>
-
-      <div className="pdf-option">
-        <div>
-          <strong>📸 Dos fotografías por producto</strong>
-
-          <p>
-            Foto del producto y foto en modelo cuando estén disponibles.
-          </p>
-        </div>
-
-        <span className="pdf-check">✓</span>
-      </div>
-
-      <div className="pdf-preview-info">
-        <strong>Diseño del catálogo</strong>
-
-        <p>
-          Fotografías alineadas, precios de tu tienda e imágenes optimizadas para un archivo más liviano.
-          {esSeleccionPdfValida(materialPdf, tipoPdf)
-            ? ` Selección: ${materialPdf === "AMBOS" ? "Rodio y acero" : materialPdf} · ${tipoPdf}.`
-            : " Debes elegir material y tipo para generar el PDF."}
-        </p>
-      </div>
-
-     <button
-  type="button"
-  className="pdf-generate-button"
-  onClick={descargarCatalogoPdf}
-  disabled={generandoPdf || !esSeleccionPdfValida(materialPdf, tipoPdf)}
->
-  📄 Generar catálogo PDF
-</button>
-    </div>
-  </div>
-)}
-{generandoPdf && (
-  <div className="pdf-loading-overlay">
-    <div className="pdf-loading-card">
-      <div className="pdf-loading-icon">
-        📄
-      </div>
-
-      <h3>Preparando tu catálogo</h3>
-
-      <p className="pdf-loading-etapa" role="status" aria-live="polite">
-        {etapaPdf}
-      </p>
-
-      <strong className="pdf-loading-percent">{porcentajePdf}%</strong>
-      <div
-        className="pdf-loading-bar"
-        role="progressbar"
-        aria-label="Progreso de generación del catálogo PDF"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={porcentajePdf}
-      >
-        <div className="pdf-loading-progress" style={{ width: `${porcentajePdf}%` }} />
-      </div>
-
-      <span>
-        Por favor no cierres esta ventana.
-      </span>
-    </div>
-  </div>
-)}
-      {/* ===================================================
+        {/* ===================================================
           PÁGINA
       =================================================== */}
 
@@ -4023,7 +3505,7 @@ async function publicarProductoAhora(productoId) {
     type="button"
     className="pdf-catalog-button"
     onClick={() =>
-      setConfiguradorPdfAbierto(true)
+      router.push("/admin/catalogos")
     }
   >
     <span className="pdf-catalog-icon">
@@ -4031,7 +3513,7 @@ async function publicarProductoAhora(productoId) {
     </span>
 
     <span>
-      Crear catálogo PDF
+      Descargar catálogos PDF
     </span>
   </button>
 
