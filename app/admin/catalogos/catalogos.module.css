@@ -1,0 +1,23 @@
+.page{min-height:100vh;background:#f6f6f2;color:#202b26;font:16px/1.45 Arial,sans-serif;padding:30px 18px 70px}
+.wrap{max-width:740px;margin:0 auto}.back,.clear{color:#315b49;font-weight:700}
+.back{text-decoration:none}.back:hover,.clear:hover{text-decoration:underline}
+.page header{margin:32px 0 22px}.page h1{font-size:clamp(27px,5vw,38px);line-height:1.12;margin:0}
+.page h2,.toggle{font-size:21px;margin:0}.page h3{font-size:17px;margin:0}.page p{margin:8px 0;color:#535e57}
+.card{margin:14px 0;padding:22px 24px;background:white;border:1px solid #dce2dc;border-radius:16px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 0;border-bottom:1px solid #e7ebe6}.row:last-of-type{border:0;padding-bottom:0}
+.page small{display:block;font-size:13px;color:#626c65;margin-top:3px}
+.page button,.page input,.page select{font:inherit}.page button{cursor:pointer}.page button:disabled{cursor:default;opacity:.55}
+button.primary{background:#305a48;color:white;border:0;border-radius:10px;padding:10px 15px;font-weight:700;min-height:44px}
+.toggle{display:flex;width:100%;justify-content:space-between;align-items:center;text-align:left;background:none;border:0;padding:0;color:#263f33}
+button.toggle{font-weight:700;font-size:20px}.toggle span:last-child{font-size:25px}
+.label,.custom legend{display:block;margin:16px 0 6px;font-weight:700}
+.page select,.search input{width:100%;border:1px solid #aebbb0;border-radius:8px;padding:10px;background:#fff;color:inherit}
+.custom fieldset{margin:16px 0 6px;border:0;padding:0;min-width:0}.custom legend{margin:0 0 8px}
+.modes,.search{display:flex;flex-wrap:wrap;gap:8px 16px}.modes label,.checks label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.custom input[type=checkbox],.custom input[type=radio]{width:18px;height:18px;accent-color:#305a48}
+.search{flex-wrap:nowrap;gap:6px}.search input{min-width:0}.search button,.error button{background:#f2f5ef;color:#305a48;border:1px solid #bccabd;border-radius:8px;padding:7px 12px;white-space:nowrap}
+.checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(112px,1fr));max-height:220px;overflow:auto;border:1px solid #dce2dc;border-radius:8px;margin-top:10px;padding:7px}
+.checks label{min-height:38px}.checks p{grid-column:1/-1}.clear{background:none;border:0;padding:8px 0}
+.custom .primary{margin-top:8px}.error,.page p.error{margin-top:12px;color:#8d302d;overflow-wrap:anywhere}
+.page :focus-visible{outline:3px solid #477b65;outline-offset:2px}
+@media(max-width:520px){.page{padding:20px 12px 48px}.card{padding:17px}.row{gap:7px}.row .primary{padding:9px 12px}.modes{flex-direction:column}}
