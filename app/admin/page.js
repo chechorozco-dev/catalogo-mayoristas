@@ -343,7 +343,7 @@ export default function AdminPage() {
             <p>Revisa tus precios, agrega el logo de tu negocio y abre «Ver mi catálogo» para comprobar cómo lo verán tus clientes.</p>
             <button className="ca-text-button" onClick={verProductos}>Empezar con mis productos →</button></aside>
           <section className="ca-announcements ca-apartado-entry"><div><h2>Descargue los catálogos en PDF actualizados</h2>
-            <p>Acero por mayor, con precios sugeridos o sin precios.</p></div>
+            <p>Acero y rodio por mayor, con precios sugeridos o sin precios.</p></div>
             <a className="ca-primary" href="/admin/catalogos">Ver catálogos PDF →</a></section>
         </>}
         <div className="ca-editor">

@@ -1,5 +1,5 @@
 import { accesoCatalogos, destinos, edicion, enlaceCompleto, indice, crearPdf } from "../../../lib/catalogo/canva-servidor.mjs";
-import { VERSIONES_ACERO, ErrorCatalogo, planPersonalizado } from "../../../lib/catalogo/canva-paginas.mjs";
+import { VERSIONES_CATALOGO, ErrorCatalogo, planPersonalizado } from "../../../lib/catalogo/canva-paginas.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export async function GET(request) {
     const params = request.nextUrl.searchParams;
     if (!params.has("slug")) {
       const lista = await destinos(ctx);
-      return json({ versiones: VERSIONES_ACERO.map(v => {
+      return json({ versiones: VERSIONES_CATALOGO.map(v => {
         const e = lista.find(t => t.slug === v.slug)?.edition;
         return { ...v, lista: !!e, bytes: e?.bytes, paginas: e?.pages };
       }) });
