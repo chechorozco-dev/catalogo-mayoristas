@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import { PDFDocument, decodePDFRawStream } from "pdf-lib";
 import { indexarPublicacion, planPersonalizado } from "../lib/catalogo/canva-paginas.mjs";
 import { crearPdf } from "../lib/catalogo/canva-servidor.mjs";
 
@@ -46,4 +46,55 @@ test("el personalizado copia solo páginas autorizadas del PDF publicado y valid
   const pdf = await PDFDocument.load(await crearPdf(ctx,{slug:"acero-sin-precios"},pub,plan));
   assert.deepEqual(pdf.getPages().map(p => p.getWidth()), [200,201,202,208]);
   await assert.rejects(() => crearPdf(ctx,{slug:"acero-mayor"},{...pub,result_sha256:"distinto"},plan),/origen/);
+});
+
+
+test("rodio conserva las dos partes y aplica por mayor, sugerido y sin precios al aislar referencias", async () => {
+  const original = await PDFDocument.create();
+  original.addPage([320, 240]);
+  original.addPage([321, 240]);
+  original.addPage([322, 240]);
+  const bytes = await original.save();
+  const publicacion = {
+    parts: [
+      { kind: "cover", selected_pages: [1], page_count: 1 },
+      { kind: "content", design_id: "RODIO1", source_updated_at: 7, selected_pages: [1], page_count: 1 },
+      { kind: "content", design_id: "RODIO2", source_updated_at: 8, selected_pages: [1], page_count: 1 },
+    ],
+    result_pages: 3, result_path: "rodio/publicado.pdf",
+    result_sha256: createHash("sha256").update(bytes).digest("hex"),
+  };
+  const paginas = [
+    { part_position: 1, design_id: "RODIO1", source_page: 1, source_text: "RA7001 RA7002" },
+    { part_position: 2, design_id: "RODIO2", source_page: 1, source_text: "RA7003" },
+  ];
+  const indiceRodio = indexarPublicacion(publicacion, paginas, [], { withdrawn: [], letter_refs: [] });
+  const plan = planPersonalizado(indiceRodio, "incluir", ["RA7001", "RA7003"]);
+  const ctx = { db: {
+    storage: { from: () => ({ download: async () => ({ data: new Blob([bytes]) }) }) },
+    from: tabla => {
+      const consulta = {
+        select() { return this; },
+        eq() { return this; },
+        in: async () => ({ data: tabla === "ra_productos_principal" ? [{
+          referencia_clave: "RA7001", nombre: "Arete en rodio",
+          precio_mayorista: 7500, precio_sugerido: 15000,
+        }] : [] }),
+      };
+      return consulta;
+    },
+  } };
+  for (const [slug, precio] of [["rodio-mayor", "$ 7.500"], ["rodio-sugerido", "$ 15.000"], ["rodio-sin-precios", null]]) {
+    const pdf = await PDFDocument.load(await crearPdf(ctx, { slug }, publicacion, plan));
+    assert.match(pdf.getTitle(), /^Catálogo de rodio/);
+    assert.deepEqual(pdf.getPages().map(p => p.getWidth()), [320, 720, 322]);
+    const pagina = pdf.getPage(1);
+    const stream = pdf.context.lookup(pagina.node.Contents().get(0));
+    const contenido = Buffer.from(decodePDFRawStream(stream).decode()).toString();
+    const texto = [...contenido.matchAll(/<([A-F0-9]*)> Tj/g)].map(m => Buffer.from(m[1], "hex").toString("latin1")).join("\n");
+    assert.ok(texto.includes("RA7001"));
+    assert.ok(!texto.includes("RA7002"));
+    if (precio) assert.ok(texto.includes(precio), texto);
+    else assert.ok(!texto.includes("$"), texto);
+  }
 });

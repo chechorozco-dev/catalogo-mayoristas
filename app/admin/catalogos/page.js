@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { VERSIONES_ACERO, normalizarRef } from "../../../lib/catalogo/canva-paginas.mjs";
+import { VERSIONES_CATALOGO, normalizarRef } from "../../../lib/catalogo/canva-paginas.mjs";
 import { recibirPdfConProgreso } from "../../../lib/catalogo/pdf-progress.mjs";
 import styles from "./catalogos.module.css";
 
@@ -17,6 +17,7 @@ async function consultar(query, signal) {
 }
 
 function Personalizar({ version }) {
+  const material = VERSIONES_CATALOGO.find(v => v.slug === version).material;
   const [indice, setIndice] = useState(null);
   const [intento, setIntento] = useState(0);
   const [modo, setModo] = useState("incluir");
@@ -71,7 +72,7 @@ function Personalizar({ version }) {
       <div className={styles.modes}>{[["incluir", "Incluir solo las elegidas"], ["excluir", "Excluir las elegidas"]].map(([id, texto]) =>
         <label key={id}><input type="radio" name="modo" checked={modo === id} onChange={() => setModo(id)}/>{texto}</label>)}</div>
       <label className={styles.label} htmlFor="buscar-ref">Busca una referencia o pega una lista</label>
-      <div className={styles.search}><input id="buscar-ref" value={busqueda} placeholder="Ej. AC1888, AC1889"
+      <div className={styles.search}><input id="buscar-ref" value={busqueda} placeholder={material === "Rodio" ? "Ej. RA7789, RA7790" : "Ej. AC1888, AC1889"}
         onChange={e => setBusqueda(e.target.value)} onKeyDown={e => { if (e.key === "Enter" && tokens.length) agregarLista(); }}/>
         <button type="button" onClick={agregarLista} disabled={!tokens.length}>Marcar lista</button></div>
       {indice && <div className={styles.checks}>{visibles.map(ref => <label key={ref}>
@@ -80,7 +81,7 @@ function Personalizar({ version }) {
       {seleccion.size > 0 && <button className={styles.clear} onClick={() => setSeleccion(new Set())}>Limpiar selección ({seleccion.size})</button>}
     </fieldset>
     {!indice && !mensaje && <p role="status">Cargando referencias…</p>}
-    {indice && <p>{cantidad} {cantidad === 1 ? "referencia en tu PDF" : "referencias en tu PDF"} · Incluye la portada de acero.
+    {indice && <p>{cantidad} {cantidad === 1 ? "referencia en tu PDF" : "referencias en tu PDF"} · Incluye la portada de {material.toLowerCase()}.
       {indice.sinIdentificar > 0 && <small>Las páginas sin referencia identificada se incluyen solo en el catálogo completo.</small>}</p>}
     <button className={styles.primary} disabled={!indice || !cantidad || !seleccion.size || ocupado} onClick={descargar}>Descargar PDF personalizado</button>
     {estado && <p role="status">{estado}</p>}
@@ -121,24 +122,25 @@ export default function CatalogosClientes() {
   }
   return <main className={styles.page}><div className={styles.wrap}>
     <Link href="/admin" className={styles.back}>← Mi negocio</Link>
-    <header><h1>Catálogos PDF de acero</h1><p>Descarga el catálogo actualizado con los precios que quieras mostrar.</p></header>
-    <section className={styles.card} aria-label="Catálogos completos">
-      <h2>Catálogos completos</h2>
-      {cargando ? <p role="status">Consultando las versiones disponibles…</p> : versiones.map(v => <div key={v.slug} className={styles.row}>
+    <header><h1>Catálogos PDF actualizados</h1><p>Descarga el catálogo actualizado con los precios que quieras mostrar.</p></header>
+    {cargando && <p role="status">Consultando las versiones disponibles…</p>}
+    {["Acero", "Rodio"].map(material => <section key={material} className={styles.card} aria-label={"Catálogos completos de " + material.toLowerCase()}>
+      <h2>{material}</h2>
+      {versiones.filter(v => v.material === material).map(v => <div key={v.slug} className={styles.row}>
         <div><h3>{v.nombre}</h3><small>{v.lista ? v.paginas + " páginas · " + (v.bytes / 1000000).toLocaleString("es-CO", { maximumFractionDigits: 1 }) + " MB" : "En actualización"}</small></div>
-        <button aria-label={"Descargar PDF · " + v.nombre} className={styles.primary} disabled={!v.lista || !!descargando}
+        <button aria-label={"Descargar PDF · " + material + " · " + v.nombre} className={styles.primary} disabled={!v.lista || !!descargando}
           onClick={() => descargar(v.slug)}>{descargando === v.slug ? "Abriendo…" : "Descargar PDF"}</button>
       </div>)}
-      {error && <p role="alert" className={styles.error}>{error}</p>}
-      {!cargando && (error || versiones.some(v => !v.lista)) && <button className={styles.clear} onClick={() => setRecarga(i => i+1)}>Actualizar lista</button>}
-    </section>
+    </section>)}
+    {error && <p role="alert" className={styles.error}>{error}</p>}
+    {!cargando && (error || versiones.some(v => !v.lista)) && <button className={styles.clear} onClick={() => setRecarga(i => i+1)}>Actualizar lista</button>}
     <section className={styles.card}>
       <button className={styles.toggle} aria-expanded={personalizar} aria-controls="seleccion-pdf" onClick={() => setPersonalizar(v => !v)}>
         <span>Personalizar por referencia</span><span aria-hidden="true">{personalizar ? "−" : "+"}</span></button>
       {personalizar && <div id="seleccion-pdf"><label className={styles.label} htmlFor="version-pdf">Versión del catálogo</label>
         <select id="version-pdf" value={version} onChange={e => setVersion(e.target.value)} disabled={!version}>
           {!version && <option value="">Esperando una versión disponible</option>}
-          {VERSIONES_ACERO.map(v => <option key={v.slug} value={v.slug} disabled={!versiones.some(x => x.slug === v.slug && x.lista)}>{v.nombre}</option>)}
+          {VERSIONES_CATALOGO.map(v => <option key={v.slug} value={v.slug} disabled={!versiones.some(x => x.slug === v.slug && x.lista)}>{v.material} · {v.nombre}</option>)}
         </select>
         {version && <Personalizar key={version} version={version}/>}
       </div>}
