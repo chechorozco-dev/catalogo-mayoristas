@@ -249,6 +249,7 @@ test("CANT explícita actualiza el cupo de exclusivas existentes, incluyendo cer
     const result = await ejecutar({ ...bodyAppSheet, ...campos, cupo_web_solo_ra: 88 }, { soloRaExistente: exclusiva });
     assert.equal(result.status, 200);
     const patch = result.llamadas.find(call => call.metodo === "PATCH" && call.destino.pathname.endsWith("/productos"));
+    assert.equal(patch.datos.conteo_appsheet, campos.CANT == null || String(campos.CANT).trim() === "" ? undefined : Number(campos.CANT));
     assert.equal(patch.datos.cupo_web_solo_ra, cupo);
     if (cupo === undefined) assert.ok(!Object.hasOwn(patch.datos, "cupo_web_solo_ra"));
   }
