@@ -11,3 +11,11 @@ test('usa el precio guardado de la variante cuando solo está disponible el prod
  const [item]=recuperarLineas([{producto_id:3,variante_id:6,cantidad:1,precio:8500}],[{id:3,precio:10000}]);
  assert.equal(item.precio,8500);
 });
+
+test('recupera la reserva de la última unidad aun cuando ya no aparece en la vitrina',()=>{
+ const linea={producto_id:5, cantidad:1, precio:7500, solo_ra:true, expires_at:'2026-12-07T00:20:00Z'};
+ const [item]=recuperarLineas([linea],[]);
+ assert.equal(item.solo_ra,true);
+ assert.equal(item.expires_at,linea.expires_at);
+ assert.equal(item.clave_carrito,'p5');
+});

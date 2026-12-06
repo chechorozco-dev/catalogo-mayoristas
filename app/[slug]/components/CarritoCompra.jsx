@@ -94,7 +94,7 @@ export default function CarritoCompra({
   cliente, onCliente, ciudad, onCiudad, ciudades, cargandoCiudades, cargandoPerfil,
   modalidad, onModalidad, pago, onPago, errores, onErrores, enviando, enviado,
   onConfirmar, onCerrar, onVaciar, onAumentar, onDisminuir, onEliminar,
-  onWhatsapp, onPaso, avisoPedido, onReintentarCiudades,
+  onWhatsapp, onPaso, onReintentarCiudades,
 }) {
   const [paso, setPaso] = useState(0);
   const [vaciar, setVaciar] = useState(false);
@@ -230,7 +230,6 @@ export default function CarritoCompra({
               <h3>¡Recibimos tu pedido!</h3>
               <p>Te contactaremos por WhatsApp para continuar con tu compra.</p>
               {resumenEnviado && <div className="ra-compra__recibo"><span>{resumenEnviado.cantidad} {resumenEnviado.cantidad === 1 ? "producto" : "productos"}</span><strong>{formatoPrecio(resumenEnviado.total)}</strong><span>WhatsApp: {resumenEnviado.telefono}</span></div>}
-              {avisoPedido && <p className="ra-compra__nota">{avisoPedido}</p>}
               <p className="ra-compra__ayuda">Tu pedido ya fue enviado. No necesitas confirmarlo otra vez.</p>
             </div>
           ) : !carrito.length ? (
@@ -259,7 +258,7 @@ export default function CarritoCompra({
                   );
                 })}
               </div>
-              {esMayoristaPrincipal && <p className="ra-compra__nota">Los productos se separan al confirmar tu pedido.</p>}
+              {esMayoristaPrincipal && !carrito.some(item => item.solo_ra) && <p className="ra-compra__nota">Los productos se separan al confirmar tu pedido.</p>}
               {vaciar ? <div className="ra-compra__vaciar"><p>¿Quieres quitar todos los productos?</p><button type="button" disabled={Boolean(operacion)} onClick={async () => { setOperacion("vaciar"); try { await onVaciar(); } finally { setOperacion(null); setVaciar(false); } }}>Sí, vaciar carrito</button><button type="button" onClick={() => setVaciar(false)}>Conservar productos</button></div> : <button type="button" className="ra-compra__enlace" onClick={() => setVaciar(true)}>Vaciar carrito</button>}
             </>
           ) : paso === 1 ? (
