@@ -513,7 +513,7 @@ function limpiarProducto(body) {
 
   // CANT de AppSheet: guardar unidades, pero solo SOLO_RA usa el control
   // de disponibilidad. Una celda vacía nunca elimina la cantidad anterior.
-  const cantidadRaw = obtener(body, "CANT", "cant");
+  const cantidadRaw = obtener(body, "CANT", "cant", "CANTIDAD", "cantidad");
   if (cantidadRaw !== undefined && cantidadRaw !== null &&
       String(cantidadRaw).trim() !== "") {
     const cantidadTexto = String(cantidadRaw).trim();
@@ -521,6 +521,8 @@ function limpiarProducto(body) {
       ? Number(cantidadTexto)
       : -1;
   }
+
+  if (payload.cant !== undefined) payload.conteo_appsheet = payload.cant;
 
   const mostrar = String(body.MOSTRAR ?? "").trim().toUpperCase();
   const mostrarSoloRa = mostrar === "SOLO_RA" || mostrar === "SOLO RA";
