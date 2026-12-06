@@ -522,41 +522,20 @@ function limpiarProducto(body) {
       : -1;
   }
 
-  const activoRaw =
-    obtener(
-      body,
-      "activo",
-      "ACTIVO",
-      "MOSTRAR"
-    );
-
-  if (activoRaw !== undefined) {
-    payload.activo =
-      String(activoRaw)
-        .trim()
-        .toUpperCase() === "NO"
-        ? false
-        : booleano(
-            activoRaw,
-            true
-          );
+  const mostrar = String(body.MOSTRAR ?? "").trim().toUpperCase();
+  const mostrarSoloRa = mostrar === "SOLO_RA" || mostrar === "SOLO RA";
+  const activo = obtener(body, "activo", "ACTIVO");
+  if (activo != null && String(activo).trim() !== "") {
+    payload.activo = booleano(activo);
+  } else if (mostrar) {
+    payload.activo = mostrarSoloRa || booleano(mostrar);
   }
 
-  const soloRaRaw =
-    obtener(
-      body,
-      "solo_ra",
-      "SOLO_RA",
-      "soloRa",
-      "SOLO RA"
-    );
-
-  if (soloRaRaw !== undefined) {
-    payload.solo_ra =
-      booleano(
-        soloRaRaw,
-        false
-      );
+  const soloRa = obtener(body, "solo_ra", "SOLO_RA", "soloRa", "SOLO RA");
+  if (soloRa != null && String(soloRa).trim() !== "") {
+    payload.solo_ra = booleano(soloRa);
+  } else if (mostrarSoloRa) {
+    payload.solo_ra = true;
   }
 
   const variantesRaw =
@@ -767,6 +746,19 @@ async function procesarPOST(request) {
         "application/json",
     };
 
+    // Este receptor atiende el catálogo principal; el negocio no se toma del payload.
+    const tiendaResponse = await fetch(
+      supabaseUrl + "/rest/v1/tiendas?select=negocio_id&slug=eq.mayoristas-ra&tipo_tienda=eq.RA&limit=1",
+      { headers: headersSupabase, cache: "no-store" }
+    );
+    if (!tiendaResponse.ok) throw Error("No se pudo identificar el negocio de Mayoristas RA.");
+    const negocioId = (await tiendaResponse.json())[0]?.negocio_id;
+    if (typeof negocioId !== "string" || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(negocioId)) {
+      throw Error("La tienda Mayoristas RA no tiene un negocio válido.");
+    }
+    const filtroNegocio = "negocio_id=eq." + encodeURIComponent(negocioId);
+    const urlProductos = supabaseUrl + "/rest/v1/productos";
+
     const guardarDatosInternos = async (catalogoId) => {
       if (costoCompra === undefined && referenciaProveedor === undefined) return;
       if (!Number.isSafeInteger(Number(catalogoId))) {
@@ -775,7 +767,7 @@ async function procesarPOST(request) {
       const response = await fetch(
         supabaseUrl + "/rest/v1/ra_productos_principal" +
           "?fuente_catalogo_id=eq." + encodeURIComponent(catalogoId) +
-          "&select=id",
+          "&" + filtroNegocio + "&select=id",
         {
           method:"PATCH",
           headers:{...headersSupabase,Prefer:"return=representation"},
@@ -796,48 +788,15 @@ async function procesarPOST(request) {
       }
     };
 
-    const buscarResponse =
-      await fetch(
-        supabaseUrl +
-          "/rest/v1/productos" +
-          "?referencia=eq." +
-          encodeURIComponent(
-            referencia
-          ) +
-          "&select=*" +
-          "&limit=1",
-        {
-          method: "GET",
-          headers:
-            headersSupabase,
-          cache:
-            "no-store",
-        }
-      );
-
-    if (
-      !buscarResponse.ok
-    ) {
-      const detalle =
-        await buscarResponse.text();
-
-      throw new Error(
-        "No se pudo comprobar si el producto existe. " +
-          detalle
-      );
+    async function buscarProducto() {
+      const respuesta = await fetch(urlProductos + "?" + filtroNegocio +
+        "&referencia=eq." + encodeURIComponent(referencia) + "&select=*&limit=1", {
+        headers: headersSupabase, cache: "no-store",
+      });
+      if (!respuesta.ok) throw Error("No se pudo consultar la referencia en Mayoristas RA.");
+      return (await respuesta.json())[0] || null;
     }
-
-    const encontrados =
-      await buscarResponse.json();
-
-    const existente =
-      Array.isArray(
-        encontrados
-      )
-        ? encontrados[0] ||
-          null
-        : null;
-
+    let existente = await buscarProducto();
     if (eliminar) {
       if (!existente) {
         return NextResponse.json(
@@ -854,25 +813,10 @@ async function procesarPOST(request) {
         );
       }
 
-      const eliminarResponse =
-        await fetch(
-          supabaseUrl +
-            "/rest/v1/productos" +
-            "?id=eq." +
-            encodeURIComponent(
-              existente.id
-            ),
-          {
-            method:
-              "DELETE",
-
-            headers: {
-              ...headersSupabase,
-              Prefer:
-                "return=representation",
-            },
-          }
-        );
+      const eliminarResponse = await fetch(supabaseUrl + "/rest/v1/rpc/ra_web_retirar_producto_principal", {
+        method: "POST", headers: headersSupabase, cache: "no-store",
+        body: JSON.stringify({ p_negocio: negocioId, p_producto_id: existente.id }),
+      });
 
       const eliminarTexto =
         await eliminarResponse.text();
@@ -966,6 +910,8 @@ async function procesarPOST(request) {
 
       const nuevo = {
         ...payload,
+        negocio_id: negocioId,
+        ...(payload.solo_ra === true && payload.cant !== undefined ? { cupo_web_solo_ra: payload.cant } : {}),
         nombre,
         precio_detal:
           precioDetal,
@@ -992,15 +938,14 @@ async function procesarPOST(request) {
 
       const crearResponse =
         await fetch(
-          supabaseUrl +
-            "/rest/v1/productos",
+          urlProductos + "?on_conflict=negocio_id,referencia",
           {
             method:
               "POST",
             headers: {
               ...headersSupabase,
               Prefer:
-                "return=representation",
+                "resolution=ignore-duplicates,return=representation",
             },
             body:
               JSON.stringify(
@@ -1028,20 +973,15 @@ async function procesarPOST(request) {
             )
           : [];
 
-      await guardarDatosInternos(
-        creados?.[0]?.id
-      );
-
-      return NextResponse.json({
-        ok: true,
-        accion:
-          "CREADO",
-        mensaje:
-          "Producto creado correctamente.",
-        producto:
-          creados?.[0] ||
-          null,
-      });
+      if (creados?.[0]?.id) {
+        await guardarDatosInternos(creados[0].id);
+        return NextResponse.json({
+          ok: true, accion: "CREADO", mensaje: "Producto creado correctamente.", producto: creados[0],
+        });
+      }
+      // Otro envío creó esta misma referencia. Aplicar solo los campos del evento actual.
+      existente = await buscarProducto();
+      if (!existente) throw Error("La referencia cambió durante la sincronización. Reintenta el envío.");
     }
 
     const cambios = {
@@ -1049,6 +989,9 @@ async function procesarPOST(request) {
     };
 
     delete cambios.referencia;
+    if ((payload.solo_ra ?? existente.solo_ra) === true && payload.cant !== undefined) {
+      cambios.cupo_web_solo_ra = payload.cant;
+    }
 
     if (
       cambios.nombre === ""
@@ -1102,7 +1045,7 @@ async function procesarPOST(request) {
           "?id=eq." +
           encodeURIComponent(
             existente.id
-          ),
+          ) + "&" + filtroNegocio,
         {
           method:
             "PATCH",
@@ -1137,6 +1080,9 @@ async function procesarPOST(request) {
           )
         : [];
 
+    if (actualizados.length !== 1) {
+      throw Error("La referencia cambió durante la sincronización. Reintenta el envío.");
+    }
     await guardarDatosInternos(existente.id);
     return NextResponse.json({
       ok: true,
@@ -1145,8 +1091,7 @@ async function procesarPOST(request) {
       mensaje:
         "Producto actualizado correctamente.",
       producto:
-        actualizados?.[0] ||
-        existente,
+        actualizados[0],
     });
   } catch (error) {
     console.error(

@@ -19,8 +19,10 @@ registerHooks({
 });
 const { POST } = await import("../app/api/automation/producto/route.js");
 
+const negocioPrincipal = "00000000-0000-4000-a000-000000000001";
+const negocioVillavo = "00000000-0000-4000-a000-000000000002";
 const producto = {
-  id: 8123, referencia: "RA-PRUEBA", nombre: "Arete de prueba",
+  id: 8123, negocio_id: negocioPrincipal, referencia: "RA-PRUEBA", nombre: "Arete de prueba",
   costo: 7500, precio_detal: 15000,
 };
 const bodyAppSheet = {
@@ -32,7 +34,7 @@ const alias = [
   "REFERENCIA_PROVEEDOR", "REFERENCIA PROVEEDOR", "referenciaProveedor",
 ];
 
-async function ejecutar(body, { existe = true, privado = "ok", autorizado = true, activo = true } = {}) {
+async function ejecutar(body, { existe = true, soloRaExistente = false, crearConcurrente = false, privado = "ok", autorizado = true, activo = true } = {}) {
   const keys = ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SECRET_KEY", "RA_AUTOMATION_SECRET"];
   const anteriores = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   const fetchAnterior = globalThis.fetch;
@@ -54,14 +56,39 @@ async function ejecutar(body, { existe = true, privado = "ok", autorizado = true
       if (destino.pathname === "/rest/v1/ra_web_integracion_controles") {
         return Response.json([{ activo, version: 1 }]);
       }
+      if (destino.pathname === "/rest/v1/tiendas") {
+        assert.equal(destino.searchParams.get("slug"), "eq.mayoristas-ra");
+        assert.equal(destino.searchParams.get("tipo_tienda"), "eq.RA");
+        return Response.json([{ negocio_id: negocioPrincipal }]);
+      }
       if (destino.pathname === "/rest/v1/productos") {
-        if (metodo === "GET") return Response.json(existe ? [producto] : []);
-        assert.ok(["POST", "PATCH"].includes(metodo));
-        for (const key of alias) assert.equal(Object.hasOwn(datos, key), false);
+        if (metodo === "POST") {
+          assert.equal(datos.negocio_id, negocioPrincipal);
+          assert.equal(destino.searchParams.get("on_conflict"), "negocio_id,referencia");
+          assert.match(options.headers.Prefer, /resolution=ignore-duplicates/);
+          if (crearConcurrente) { existe = true; return Response.json([]); }
+        } else {
+          assert.equal(destino.searchParams.get("negocio_id"), "eq." + negocioPrincipal);
+          if (metodo === "GET") {
+            assert.equal(destino.searchParams.get("referencia"), "eq." + producto.referencia);
+            // La misma referencia existe permanentemente en Villavo.
+            const filas = [{ ...producto, id: 777, negocio_id: negocioVillavo }, ...(existe ? [{...producto, solo_ra:soloRaExistente}] : [])];
+            return Response.json(filas.filter(fila => "eq." + fila.negocio_id === destino.searchParams.get("negocio_id")));
+          }
+          assert.equal(destino.searchParams.get("id"), "eq." + producto.id);
+        }
+        assert.ok(["POST", "PATCH", "DELETE"].includes(metodo));
+        for (const key of alias) assert.equal(Object.hasOwn(datos || {}, key), false);
         return Response.json([{ ...producto, ...datos }]);
+      }
+      if (destino.pathname === "/rest/v1/rpc/ra_web_retirar_producto_principal") {
+        assert.equal(metodo, "POST");
+        assert.deepEqual(datos, { p_negocio: negocioPrincipal, p_producto_id: producto.id });
+        return Response.json([{...producto, activo:false}]);
       }
       if (destino.pathname === "/rest/v1/ra_productos_principal") {
         assert.equal(metodo, "PATCH");
+        assert.equal(destino.searchParams.get("negocio_id"), "eq." + negocioPrincipal);
         assert.equal(destino.searchParams.get("fuente_catalogo_id"), "eq.8123");
         assert.equal(destino.searchParams.get("select"), "id");
         if (privado === "error") return new Response("fallo simulado", { status: 500 });
@@ -183,4 +210,62 @@ test("añadir ref prov no evita autenticación ni pausa de sincronización", asy
   assert.equal(pausado.status, 503);
   assert.equal(pausado.resultado.codigo, "RA_SYNC_PAUSADA");
   assert.equal(pausado.llamadas.filter(call => call.metodo !== "GET").length, 0);
+});
+
+test("la misma referencia en Villavo no desvía una alta ni una eliminación de Mayoristas RA", async () => {
+  const alta = await ejecutar({ ...bodyAppSheet, negocio_id: negocioVillavo, SOLO_RA: true, CANT: "2" }, { existe: false });
+  assert.equal(alta.resultado.accion, "CREADO");
+  assert.equal(alta.resultado.producto.negocio_id, negocioPrincipal);
+  assert.equal(alta.resultado.producto.cant, 2);
+  assert.equal(alta.resultado.producto.cupo_web_solo_ra, 2);
+  assert.equal(alta.resultado.producto.solo_ra, true);
+  const ausente = await ejecutar({ codigo: producto.referencia, accion: "ELIMINAR" }, { existe: false });
+  assert.equal(ausente.status, 404);
+  assert.ok(!ausente.llamadas.some(c => c.metodo === "DELETE" || c.destino.pathname.endsWith("retirar_producto_principal")));
+  const baja = await ejecutar({ codigo: producto.referencia, accion: "ELIMINAR" });
+  assert.equal(baja.resultado.accion, "ELIMINADO");
+  assert.equal(baja.resultado.producto.negocio_id, negocioPrincipal);
+});
+
+test("dos altas concurrentes de la misma referencia convergen sin borrar campos ausentes", async () => {
+  const result = await ejecutar({ ...bodyAppSheet, "ref prov": "PRV-002" }, { existe: false, crearConcurrente: true });
+  assert.equal(result.resultado.accion, "ACTUALIZADO");
+  assert.equal(result.guardado, "PRV-002");
+  const patch = result.llamadas.find(call => call.metodo === "PATCH" && call.destino.pathname.endsWith("/productos"));
+  assert.ok(patch);
+  assert.equal(Object.hasOwn(patch.datos, "solo_ra"), false);
+  assert.equal(Object.hasOwn(patch.datos, "cant"), false);
+});
+
+test("CANT explícita actualiza el cupo de exclusivas existentes, incluyendo cero", async () => {
+  for (const [campos, exclusiva, cupo] of [
+    [{ CANT: "0" }, true, 0],
+    [{ CANT: 2 }, false, undefined],
+    [{ SOLO_RA: "NO", CANT: 2 }, true, undefined],
+    [{ SOLO_RA: "SI", CANT: 2 }, false, 2],
+    [{ CANT: "  " }, true, undefined],
+    [{}, true, undefined],
+  ]) {
+    const result = await ejecutar({ ...bodyAppSheet, ...campos, cupo_web_solo_ra: 88 }, { soloRaExistente: exclusiva });
+    assert.equal(result.status, 200);
+    const patch = result.llamadas.find(call => call.metodo === "PATCH" && call.destino.pathname.endsWith("/productos"));
+    assert.equal(patch.datos.cupo_web_solo_ra, cupo);
+    if (cupo === undefined) assert.ok(!Object.hasOwn(patch.datos, "cupo_web_solo_ra"));
+  }
+});
+
+test("MOSTRAR=SOLO_RA publica y reserva, y una edición sin visibilidad deja la anterior", async () => {
+  for (const [campos, activo, exclusiva] of [
+    [{ MOSTRAR: "SOLO_RA" }, true, true],
+    [{ MOSTRAR: "SOLO_RA", activo: false, solo_ra: false }, false, false],
+    [{ MOSTRAR: "NO" }, false, undefined],
+    [{ MOSTRAR: "SI" }, true, undefined],
+    [{ MOSTRAR: "", ACTIVO: "", solo_ra: "" }, undefined, undefined],
+    [{}, undefined, undefined],
+  ]) {
+    const r = await ejecutar({ ...bodyAppSheet, ...campos });
+    const patch = r.llamadas.find(c => c.metodo === "PATCH" && c.destino.pathname.endsWith("/productos"));
+    assert.equal(patch.datos.activo, activo);
+    assert.equal(patch.datos.solo_ra, exclusiva);
+  }
 });
