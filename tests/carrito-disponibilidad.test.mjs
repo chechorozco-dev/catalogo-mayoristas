@@ -27,6 +27,11 @@ async function entorno(datos, ejecutar) {
     if (consulta.pathname.endsWith("/ra_web_order_control")) return Response.json([{ mode: "direct", tienda_id: tienda.id, negocio_id: tienda.negocio_id }]);
     if (consulta.pathname.endsWith("/ra_web_orders")) return Response.json([]);
     if (datos.falla) return Response.json({ message: "Fallo temporal" }, { status: 503 });
+    if (consulta.pathname.endsWith("/ra_live_cart_session")) return Response.json("sesion-canonica-de-prueba");
+    if (consulta.pathname.endsWith("/ra_solo_ra_mis_reservas")) {
+      assert.equal(JSON.parse(init.body).p_sesion_id, "sesion-canonica-de-prueba");
+      return Response.json(datos.reservas);
+    }
     let filas;
     if (consulta.pathname.endsWith("/productos")) filas = datos.productos || [];
     else if (consulta.pathname.endsWith("/tienda_productos")) filas = datos.configuraciones || [];
@@ -145,4 +150,21 @@ test("los reintentos conservan fallos de conexión sin quitar referencias", asyn
     Response.json({ error: "Servicio temporalmente no disponible." }, { status: 503 }), () => { retirados = true; }),
   /temporalmente/);
   assert.equal(retirados, false);
+});
+
+test("la sesión compartida conserva su última unidad y se retiran las variantes de la reserva vencida", async () => {
+  const expira = "2026-12-06T20:00:00Z";
+  await entorno({
+    productos: [1, 2, 3].map(id => ({ id, activo: true, solo_ra: id !== 3 })),
+    variantes: [{ id: 9, activo: true, producto_id: 2 }],
+    reservas: [{ producto_id: 1, cantidad: 1, expira_en: expira }, { producto_id: 99, cantidad: 2, expira_en: expira }],
+  }, async () => {
+    const respuesta = await comprobar({ json: async () => ({
+      tienda_id: tienda.id, sesion_id: "rcl_00000000-0000-4000-a000-000000000001",
+      productos: [{ producto_id: 1 }, { producto_id: 2, variante_id: 9 }, { producto_id: 3 }],
+    }) });
+    assert.equal(respuesta.status, 200);
+    assert.deepEqual(await respuesta.json(), { ok: true, retirados: [{ producto_id: 2, variante_id: 9 }],
+      reservas: [{ producto_id: 1, cantidad: 1, expires_at: expira }] });
+  });
 });

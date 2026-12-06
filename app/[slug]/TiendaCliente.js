@@ -11,7 +11,8 @@ import AvisoDisponibilidad from "./components/AvisoDisponibilidad";
 import GaleriaProducto from "./components/GaleriaProducto";
 import CarritoCompra from "./components/CarritoCompra";
 import useDisponibilidadCarrito from "./components/useDisponibilidadCarrito";
-import { confirmarCarritoVigente, quitarProductosRetirados } from "../../lib/catalogo/carrito-disponibilidad.mjs";
+import { cantidadPorProducto, quitarReservasVencidas } from "../../lib/catalogo/reservas-carrito.mjs";
+import { confirmarCarritoVigente, identidadItemCarrito, quitarProductosRetirados } from "../../lib/catalogo/carrito-disponibilidad.mjs";
 import { validarDatosCompra } from "../../lib/catalogo/checkout.mjs";
 import { fotosProducto } from "../../lib/catalogo/pdf-layout.mjs";
 
@@ -65,15 +66,16 @@ export default function TiendaCliente({
   const reservasEnCurso = useRef(new Set());
 
   // Detectar cambios de existencias entre compradores, incluyendo liberación
-  // automática de las reservas después de 48 horas.
+  // automática de las reservas después de seis horas.
   const disponibilidadInicial = idsSoloRaDisponibles
     .map(Number).sort((a, b) => a - b).join(",");
   useEffect(() => {
-    if (tipoTienda !== "RA" || !tiendaId) return;
+    if (!esMayoristaPrincipal || !tiendaId) return;
     let activo = true;
     let actualizando = false;
     async function comprobar() {
       if (actualizando || !activo || document.visibilityState === "hidden") return;
+      actualizando = true;
       try {
         const respuesta = await fetch(
           "/api/solo-ra/reservas?tienda_id=" + encodeURIComponent(tiendaId),
@@ -83,12 +85,11 @@ export default function TiendaCliente({
         const datos = await respuesta.json();
         const actuales = (datos.ids || []).map(Number).sort((a, b) => a - b).join(",");
         if (activo && actuales !== disponibilidadInicial) {
-          actualizando = true;
           router.refresh();
         }
       } catch (error) {
         console.error("No se pudo revisar disponibilidad SOLO_RA:", error);
-      }
+      } finally { actualizando = false; }
     }
     const intervalo = setInterval(comprobar, 20000);
     const alRegresar = () => { if (document.visibilityState === "visible") comprobar(); };
@@ -98,7 +99,7 @@ export default function TiendaCliente({
       clearInterval(intervalo);
       document.removeEventListener("visibilitychange", alRegresar);
     };
-  }, [tipoTienda, tiendaId, disponibilidadInicial, router]);
+  }, [esMayoristaPrincipal, tiendaId, disponibilidadInicial, router]);
 
     function crearEnlaceRedSocial(red, valor) {
     const texto = String(valor || "").trim();
@@ -364,7 +365,6 @@ const [formaPago, setFormaPago] = useState("");
 const [modalidadEntrega, setModalidadEntrega] = useState("");
 // Se declaran después del estado para no repetir el problema de TDZ/hooks.
 const retiroVillavo = esPuntoVillavo && modalidadEntrega === "RECOGER";
-const [avisoPedido, setAvisoPedido] = useState("");
 const confirmacionEnCurso = useRef(false);
 const seguimientoPendiente = useRef(Promise.resolve());
 
@@ -382,8 +382,9 @@ const [intentoCiudades, setIntentoCiudades] = useState(0);
 const [carrito, setCarrito] = useState([]);
 const [carritoCargado, setCarritoCargado] = useState(false);
 const [carritoAbierto, setCarritoAbierto] = useState(false);
-const { aplicarRetirados } = useDisponibilidadCarrito({
-  tiendaId, carrito, cargado: carritoCargado, abierto: carritoAbierto,
+const [sesionCarrito, setSesionCarrito] = useState("");
+const { aplicarRetirados, revisar } = useDisponibilidadCarrito({
+  tiendaId, sesion: sesionCarrito, reservasEnCurso, carrito, cargado: carritoCargado, abierto: carritoAbierto,
   suspendido: enviandoPedido || pedidoEnviado, setCarrito,
 });
 
@@ -431,7 +432,6 @@ useEffect(()=>{
 // SEGUIMIENTO DEL CARRITO
 // ========================================
 
-const [sesionCarrito, setSesionCarrito] = useState("");
 const [visitanteId, setVisitanteId] = useState("");
 
 const [errorCarrito,setErrorCarrito]=useState("");
@@ -439,6 +439,8 @@ const [cargandoEnlace,setCargandoEnlace]=useState(false);
 const cargaEnlace=useRef(null);
 const carritoCompartido=sesionCarrito.startsWith("rcl_");
 const claveDispositivo="ra_carrito_compartido:"+tiendaId;
+const claveSesionTienda = "ra_sesion_tienda:" + tiendaId;
+const tuvoProductos = useRef(false);
 // ========================================
 // IDENTIFICADOR PERSISTENTE DEL VISITANTE
 // ========================================
@@ -473,6 +475,13 @@ useEffect(() => {
 }, [tiendaId]);
 
   const [productoModal, setProductoModal] = useState(null);
+
+  useEffect(() => {
+    if (esMayoristaPrincipal && productoModal?.solo_ra &&
+        !productosPermitidos.some(producto => producto.id === productoModal.id)) {
+      setProductoModal(null);
+    }
+  }, [esMayoristaPrincipal, productoModal, productosPermitidos]);
 
   // Compartir enlaces permite abrir directamente la ficha de una joya.
   useEffect(() => {
@@ -571,11 +580,15 @@ useEffect(() => {
         setCarrito(recuperarLineas(data.productos,productosPermitidos));
         setCarritoAbierto(true);
       }else{
-        let sesion=localStorage.getItem("ra_sesion_carrito");
+        let sesion=localStorage.getItem(claveSesionTienda) || localStorage.getItem("ra_sesion_carrito");
         if(!sesion){sesion=crypto.randomUUID();localStorage.setItem("ra_sesion_carrito",sesion);}
+        localStorage.setItem(claveSesionTienda, sesion);
         setSesionCarrito(sesion);
         const guardado=JSON.parse(localStorage.getItem("carrito_"+window.location.pathname)||"[]");
-        if(Array.isArray(guardado))setCarrito(guardado);
+        if (Array.isArray(guardado)) {
+          tuvoProductos.current = guardado.length > 0;
+          setCarrito(quitarReservasVencidas(guardado));
+        }
       }
       if(activo)setCarritoCargado(true);
     }
@@ -588,6 +601,25 @@ useEffect(() => {
     if(!carritoCargado||carritoCompartido||errorCarrito)return;
     try{localStorage.setItem("carrito_"+window.location.pathname,JSON.stringify(carrito));}catch{}
   },[carrito,carritoCargado,carritoCompartido,errorCarrito]);
+
+  useEffect(() => {
+    if (!carritoCargado || carritoCompartido) return;
+    const clave = "carrito_" + window.location.pathname;
+    function sincronizar(evento) {
+      if (evento.storageArea !== localStorage) return;
+      if (evento.key === claveSesionTienda && evento.newValue) {
+        tuvoProductos.current = false;
+        setSesionCarrito(evento.newValue);
+      }
+      if (evento.key !== clave || confirmacionEnCurso.current) return;
+      try {
+        const guardado = JSON.parse(localStorage.getItem(clave) || "[]");
+        if (Array.isArray(guardado)) setCarrito(quitarReservasVencidas(guardado));
+      } catch {}
+    }
+    window.addEventListener("storage", sincronizar);
+    return () => window.removeEventListener("storage", sincronizar);
+  }, [carritoCargado, carritoCompartido, claveSesionTienda]);
 
   function seguirCarrito(opciones) {
     async function guardar() {
@@ -620,7 +652,8 @@ useEffect(() => {
 
   // No creamos seguimiento mientras
   // el visitante todavía no tenga productos.
-  if (!carrito.length && !carritoCompartido) return;
+  if (!carrito.length && !carritoCompartido && !tuvoProductos.current) return;
+  if (carrito.length) tuvoProductos.current = true;
 
     const temporizador = setTimeout(async () => {
       try {
@@ -679,7 +712,8 @@ useEffect(() => {
   if (!sesionCarrito) return;
   if (!tiendaId) return;
   if (!visitanteId) return;
-  if (!carrito.length && !carritoCompartido) return;
+  if (!carrito.length && !carritoCompartido && !tuvoProductos.current) return;
+  if (carrito.length) tuvoProductos.current = true;
   if (pedidoEnviado) return;
 
   const temporizador = setTimeout(async () => {
@@ -1203,38 +1237,66 @@ const totalPedido =
   // APARTAR STOCK SOLO_RA
   // ========================================
 
-  async function cambiarReservaSoloRa(producto, cantidad) {
-    if (!producto?.solo_ra) return true;
-    const id = Number(producto.id_producto || producto.id);
-    if (!sesionCarrito || !tiendaId || !Number.isSafeInteger(id)) {
-      window.alert("Espera un momento y vuelve a intentar apartar el producto.");
-      return false;
-    }
-    if (reservasEnCurso.current.has(id)) return false;
+  async function ajustarReserva(id, cantidad) {
+    if (!sesionCarrito || !tiendaId || reservasEnCurso.current.has(id)) return null;
     reservasEnCurso.current.add(id);
     try {
-      const respuesta = await fetch("/api/solo-ra/reservas", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          producto_id: id,
-          tienda_id: tiendaId,
-          sesion_id: sesionCarrito,
-          cantidad,
-        }),
+      const opciones = {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ producto_id: id, tienda_id: tiendaId, sesion_id: sesionCarrito,
+          cantidad_anterior: cantidadPorProducto(carrito, id), cantidad }),
+      };
+      let reintento = false;
+      async function enviar() {
+        const respuesta = await fetch("/api/solo-ra/reservas", opciones);
+        return { respuesta, resultado: await respuesta.json() };
+      }
+      const { respuesta, resultado } = await enviar().catch(() => {
+        // La primera escritura pudo terminar aunque se perdiera su respuesta.
+        reintento = true;
+        return enviar();
       });
-      const resultado = await respuesta.json();
       if (!respuesta.ok || !resultado.ok) {
+        if (resultado.codigo === "RESERVA_CAMBIO") {
+          revisar();
+          if (resultado.cantidad === cantidad && (!cantidad || (reintento && resultado.expires_at))) {
+            router.refresh();
+            return resultado;
+          }
+          return null;
+        }
         throw new Error(resultado.error || "Este producto ya no está disponible.");
       }
       router.refresh();
-      return true;
+      return resultado;
     } catch (error) {
       window.alert(error.message || "No fue posible reservar este producto.");
-      return false;
+      return null;
     } finally {
       reservasEnCurso.current.delete(id);
     }
+  }
+
+  async function cambiarLinea(producto, nuevaCantidad) {
+    const clave = claveCarrito(producto);
+    const id = identidadItemCarrito(producto).producto_id;
+    const anterior = carrito.find(item => item.clave_carrito === clave);
+    const diferencia = nuevaCantidad - Number(anterior?.cantidad || 0);
+    const conReserva = Boolean(producto.solo_ra || anterior?.solo_ra);
+    let reserva;
+    if (conReserva) {
+      reserva = await ajustarReserva(id, cantidadPorProducto(carrito, id) + diferencia);
+      if (!reserva) return false;
+    }
+    setCarrito(actual => {
+      const linea = actual.find(item => item.clave_carrito === clave);
+      const cantidad = conReserva ? nuevaCantidad : Math.max(0, Number(linea?.cantidad || 0) + diferencia);
+      if (!cantidad) return actual.filter(item => item.clave_carrito !== clave);
+      const siguiente = { ...(linea || producto), clave_carrito: clave, cantidad,
+        ...(conReserva ? { solo_ra: true, expires_at: reserva.expires_at } : {}) };
+      return linea ? actual.map(item => item.clave_carrito === clave ? siguiente : item) : [...actual, siguiente];
+    });
+    return true;
   }
 
   // ========================================
@@ -1263,14 +1325,8 @@ const totalPedido =
 
     const clave = claveCarrito(productoFinal);
     const actual = carrito.find((item) => item.clave_carrito === clave);
-    if (productoFinal.solo_ra) {
-      const reservado = await cambiarReservaSoloRa(
-        productoFinal, Number(actual?.cantidad || 0) + 1
-      );
-      if (!reservado) return;
-      // Cuando quedan 0 unidades, el artículo sale de la vitrina.
-      setProductoModal(null);
-    }
+    if (!await cambiarLinea(productoFinal, Number(actual?.cantidad || 0) + 1)) return;
+    if (productoFinal.solo_ra) setProductoModal(null);
 // ========================================
 // META PIXEL - AGREGAR AL CARRITO
 // ========================================
@@ -1293,32 +1349,6 @@ if (
     currency: "COP",
   });
 }
-    setCarrito((actual) => {
-      const existe = actual.find(
-        (item) => item.clave_carrito === clave
-      );
-
-      if (existe) {
-        return actual.map((item) =>
-          item.clave_carrito === clave
-            ? {
-                ...item,
-                cantidad: Number(item.cantidad || 0) + 1,
-              }
-            : item
-        );
-      }
-
-      return [
-        ...actual,
-        {
-          ...productoFinal,
-          clave_carrito: clave,
-          cantidad: 1,
-        },
-      ];
-    });
-
     setProductoConfirmado(clave);
 
     setTimeout(() => {
@@ -1339,34 +1369,25 @@ if (
   async function aumentarCantidad(clave) {
     const item = carrito.find((p) => p.clave_carrito === clave);
     if (!item) return;
-    if (!await cambiarReservaSoloRa(item, Number(item.cantidad || 0) + 1)) return;
-    setCarrito((actual) =>
-      actual.map((p) =>
-        p.clave_carrito === clave ? { ...p, cantidad: Number(p.cantidad || 0) + 1 } : p
-      )
-    );
+    return cambiarLinea(item, Number(item.cantidad) + 1);
   }
 
   async function disminuirCantidad(clave) {
-    const item = carrito.find((p) => p.clave_carrito === clave);
-    if (!item) return;
-    if (!await cambiarReservaSoloRa(item, Math.max(0, Number(item.cantidad || 0) - 1))) return;
-    setCarrito((actual) =>
-      actual.map((p) => p.clave_carrito === clave
-        ? { ...p, cantidad: Number(p.cantidad || 0) - 1 } : p
-      ).filter((p) => p.cantidad > 0)
-    );
+    const item = carrito.find(p => p.clave_carrito === clave);
+    if (item) return cambiarLinea(item, Math.max(0, Number(item.cantidad) - 1));
   }
 
   async function eliminarProducto(clave) {
-    const item = carrito.find((p) => p.clave_carrito === clave);
-    if (item && !await cambiarReservaSoloRa(item, 0)) return;
-    setCarrito((actual) => actual.filter((p) => p.clave_carrito !== clave));
+    const item = carrito.find(p => p.clave_carrito === clave);
+    if (item) return cambiarLinea(item, 0);
   }
 
   async function vaciarCarrito() {
-    for (const item of carrito.filter((p) => p.solo_ra)) {
-      if (!await cambiarReservaSoloRa(item, 0)) return;
+    // Soltar cada producto una sola vez aunque el carrito tenga varias variantes.
+    const ids = new Set(carrito.filter(p => p.solo_ra).map(p => identidadItemCarrito(p).producto_id));
+    for (const id of ids) {
+      if (!await ajustarReserva(id, 0)) return;
+      setCarrito(actual => actual.filter(p => identidadItemCarrito(p).producto_id !== id));
     }
     setCarrito([]);
   }
@@ -1492,9 +1513,6 @@ confirmacionEnCurso.current = true;
     if (confirmado.vacio) return;
     pedido = confirmado.pedido;
     const datos = confirmado.datos;
-    setAvisoPedido(datos.inventario_pendiente
-      ? "Revisaremos la disponibilidad de una pieza de unidades limitadas y te confirmaremos por WhatsApp. Tu pedido ya fue recibido."
-      : "");
 
     // ========================================
 // MARCAR CARRITO COMO COMPLETADO
@@ -1605,7 +1623,9 @@ if (typeof window !== "undefined" && typeof window.fbq === "function") {
 }
 setPedidoEnviado(true);
 // Un pedido recibido no debe reaparecer al cerrar o recargar el carrito.
+tuvoProductos.current = false;
 setCarrito([]);
+if (esMayoristaPrincipal) router.refresh();
 try { if(carritoCompartido)sessionStorage.removeItem(claveDispositivo);else localStorage.removeItem(`carrito_${window.location.pathname}`); } catch {}
 
 
@@ -1628,6 +1648,7 @@ try {
           .slice(2)}`;
 
   if(!carritoCompartido){
+    localStorage.setItem(claveSesionTienda, nuevaSesion);
     localStorage.setItem("ra_sesion_carrito",nuevaSesion);
     setSesionCarrito(nuevaSesion);
   }
@@ -1741,7 +1762,7 @@ try {
     {errorCarrito&&<button type="button" onClick={()=>{
       const eraCompartido=sessionStorage.getItem(claveDispositivo)||window.location.hash.includes("carrito=");
       sessionStorage.removeItem(claveDispositivo);
-      if(!eraCompartido){localStorage.removeItem("carrito_"+window.location.pathname);localStorage.removeItem("ra_sesion_carrito");}
+      if(!eraCompartido){localStorage.removeItem("carrito_"+window.location.pathname);localStorage.removeItem("ra_sesion_carrito");localStorage.removeItem(claveSesionTienda);}
       window.location.replace(window.location.pathname);
     }}>Volver a la tienda</button>}
   </main>;
@@ -2424,9 +2445,6 @@ try {
       )}`
     : formatoPrecio(producto.precio)}
 </div>
-                    {esMayoristaPrincipal && (
-                      <AvisoDisponibilidad cantidad={producto.cantidad_disponible} />
-                    )}
                   </div>
                 </article>
                            );
@@ -2604,7 +2622,7 @@ try {
               </div>
 
               {esMayoristaPrincipal && (
-                <AvisoDisponibilidad cantidad={productoModal.cantidad_disponible} />
+                <AvisoDisponibilidad cantidad={productoModal.cantidad_disponible} conReserva={productoModal.solo_ra} />
               )}
 
               <div className="acciones-producto-modal">
@@ -2808,14 +2826,14 @@ try {
     modalidad={modalidadEntrega} onModalidad={setModalidadEntrega}
     pago={formaPago} onPago={setFormaPago}
     errores={erroresCompra} onErrores={setErroresCompra}
-    enviando={enviandoPedido} enviado={pedidoEnviado} avisoPedido={avisoPedido}
+    enviando={enviandoPedido} enviado={pedidoEnviado}
     onConfirmar={confirmarPedido} onPaso={paso => setFormularioCompraAbierto(paso > 0)}
     onCerrar={() => {
       setCarritoAbierto(false); setFormularioCompraAbierto(false);
       setErroresCompra({});
       if (pedidoEnviado) {
         if(carritoCompartido){window.location.reload();return;}
-        setPedidoEnviado(false); setFormaPago(""); setModalidadEntrega(""); setAvisoPedido("");
+        setPedidoEnviado(false); setFormaPago(""); setModalidadEntrega("");
       }
     }}
     onVaciar={vaciarCarrito} onAumentar={aumentarCantidad}

@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { disponiblesSoloRa, esMayoristaPrincipal as esTiendaMayoristaPrincipal } from "../../lib/catalogo/reservas-solo-ra.mjs";
 import { supabase } from "../../lib/supabase";
 import TiendaCliente from "./TiendaCliente";
 import "./villavo-catalogo.css";
@@ -544,37 +545,18 @@ if (!producto.created_at) {
   // no mostramos productos por seguridad.
   productosData = [];
 }
-  // SOLO_RA: las unidades apartadas se ocultan durante 48 horas.
-  // Si el control de reservas falla, no mostrar exclusivas por seguridad.
-  const esMayoristaPrincipal = tienda.slug === "mayoristas-ra" && tienda.tipo_tienda === "RA";
+  // La vitrina muestra las unidades libres. El carrito conserva su propia reserva.
+  const esMayoristaPrincipal = esTiendaMayoristaPrincipal(tienda);
   const disponibilidadSoloRa = new Map();
   let idsSoloRaDisponibles = [];
-  if (tienda.slug === "mayoristas-ra" && tienda.tipo_tienda === "RA") {
+  if (esMayoristaPrincipal) {
     try {
-      const respuesta = await fetch(
-        `${supabaseUrl}/rest/v1/rpc/ra_solo_ra_disponibles`,
-        {
-          method: "POST",
-          headers: {
-            apikey: supabaseSecretKey,
-            Authorization: "Bearer " + supabaseSecretKey,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ p_tienda_id: tienda.id }),
-          cache: "no-store",
-        }
-      );
-      if (!respuesta.ok) throw new Error(await respuesta.text());
-      const disponibles = await respuesta.json();
-      for (const fila of disponibles) {
+      for (const fila of await disponiblesSoloRa(tienda.id)) {
         disponibilidadSoloRa.set(Number(fila.producto_id), fila.disponible);
       }
-      idsSoloRaDisponibles = disponibles
-        .filter((fila) => Number(fila.disponible) > 0)
-        .map((fila) => Number(fila.producto_id));
-      const permitidos = new Set(idsSoloRaDisponibles);
+      idsSoloRaDisponibles = [...disponibilidadSoloRa.keys()];
       productosData = productosData.filter(
-        (producto) => !producto.solo_ra || permitidos.has(Number(producto.id))
+        (producto) => !producto.solo_ra || disponibilidadSoloRa.has(Number(producto.id))
       );
     } catch (error) {
       console.error("Error reservas SOLO_RA:", error);

@@ -328,11 +328,11 @@ async function buscarClienteAutorizado(datosSesion) {
    OBTENER PRODUCTO
 ========================================================= */
 
-async function obtenerProducto(productoId) {
+async function obtenerProducto(productoId, negocioId) {
   const resultado = await supabaseGet(
     `productos?select=id,referencia,nombre,costo,precio_detal,infoimagen,foto_url,activo,solo_ra,tiene_variantes&id=eq.${encodeURIComponent(
       productoId
-    )}&limit=1`
+    )}&negocio_id=eq.${encodeURIComponent(negocioId)}&limit=1`
   );
 
   if (!Array.isArray(resultado) || !resultado.length) {
@@ -544,7 +544,7 @@ if (!tiendaId) {
 }
 
 const tiendas = await supabaseGet(
-  `tiendas?select=id,tipo_tienda,slug&id=eq.${encodeURIComponent(
+  `tiendas?select=id,tipo_tienda,slug,negocio_id&id=eq.${encodeURIComponent(
     tiendaId
   )}&limit=1`
 );
@@ -642,7 +642,7 @@ const telefonoCliente = normalizarTelefono(
         );
       }
 
-      const producto = await obtenerProducto(productoId);
+      const producto = await obtenerProducto(productoId, tienda.negocio_id);
 
       if (!producto || producto.activo !== true) {
         return responder(
@@ -671,6 +671,12 @@ if (
     403
   );
 }
+      if (producto.solo_ra && tienda.slug === "mayoristas-ra" && esTiendaRA) {
+        return responder({
+          ok: false,
+          mensaje: "Para comprar esta referencia, agrégala al carrito de mayoristasra.com. Allí se reservan las unidades disponibles.",
+        }, 409);
+      }
       /* ---------------------------------------------------
          PRODUCTO CON VARIANTE
       --------------------------------------------------- */

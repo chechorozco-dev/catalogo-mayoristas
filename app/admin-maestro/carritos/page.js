@@ -354,10 +354,10 @@ async function eliminarCarrito(carrito) {
 }
 async function reenviarAMake(carrito) {
   const confirmar = window.confirm(
-    `¿Seguro que quieres reenviar este pedido a Make?\n\n` +
+    `¿Quieres procesar este pedido?\n\n` +
       `Cliente: ${carrito.nombre_cliente || "Sin nombre"}\n` +
       `Valor del carrito: ${dinero(carrito.subtotal)}\n\n` +
-      `Se generará un NUEVO número de pedido.`
+      `Las compras ya registradas en WhatsApp Lab conservan su número de pedido.`
   );
 
   if (!confirmar) return;
@@ -388,9 +388,8 @@ async function reenviarAMake(carrito) {
     }
 
     window.alert(
-      `✅ Pedido enviado nuevamente a Make.\n\n` +
-        `Nuevo pedido: #${data.numero_pedido}\n` +
-        `Total: ${dinero(data.total_pedido)}`
+      `✅ ${data.mensaje}\n\nPedido: #${data.numero_pedido}` +
+        (data.total_pedido != null ? `\nTotal: ${dinero(data.total_pedido)}` : "")
     );
   } catch (error) {
     console.error(
@@ -1636,7 +1635,7 @@ width: "fit-content",
     marginBottom: "18px",
   }}
 >
-  🔄 Reenviar pedido a Make
+  🔄 Procesar pedido
 </button>
                       {productos.length === 0 ? (
                         <p>

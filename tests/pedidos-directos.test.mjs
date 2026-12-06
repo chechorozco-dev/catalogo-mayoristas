@@ -15,7 +15,7 @@ test('checkout directo guarda una vez y un reintento no llama Make ni genera otr
   const u=String(url);
   if(u.includes('/tiendas?'))return Response.json([shop]);
   if(u.includes('/ra_web_order_control?'))return Response.json([{mode:'direct',tienda_id:shop.id,negocio_id:shop.negocio_id}]);
-  if(u.includes('/productos?'))return Response.json(created?[]:[{id:1,infoimagen:'picture',solo_ra:false,activo:true}],{headers:{'content-range':created?'*/0':'0-0/1'}});
+  if(u.includes('/productos?'))return Response.json(created?[]:[{id:1,referencia:'RA7126',infoimagen:'picture',solo_ra:true,activo:true}],{headers:{'content-range':created?'*/0':'0-0/1'}});
   if(u.includes('/tienda_productos?'))return Response.json([]);
   if(u.includes('/ra_web_orders?')){const saved=keys.get(new URL(u).searchParams.get('request_key').slice(3));return Response.json(saved?[{...saved,payload:{numero_pedido:saved.numero_pedido}}]:[]);}
   if(u.includes('/rpc/ra_web_order_enqueue')){
@@ -29,6 +29,7 @@ test('checkout directo guarda una vez y un reintento no llama Make ni genera otr
  try{
   for(let n=0;n<2;n++){const r=await POST({json:async()=>order()});assert.equal(r.status,200);assert.equal((await r.json()).numero_pedido,'REM100');}
   assert.equal(created,1);assert.equal(rpc.length,1);assert.equal(legacy,0);assert.equal(rpc[0].p_tienda_id,shop.id);assert.equal(rpc[0].p_payload.productos[0].infoimagen,'picture');
+  assert.equal(rpc[0].p_payload.productos[0].referencia,'RA7126');
  }finally{globalThis.fetch=previous;if(oldUrl===undefined)delete process.env.NEXT_PUBLIC_SUPABASE_URL;else process.env.NEXT_PUBLIC_SUPABASE_URL=oldUrl;if(oldKey===undefined)delete process.env.SUPABASE_SECRET_KEY;else process.env.SUPABASE_SECRET_KEY=oldKey;}
 });
 test('checkout keys survive a failed request and change after acknowledged purchase or cart edits',async()=>{
@@ -47,4 +48,46 @@ test('la clave del envío no altera la identidad de una compra al reintentar',as
  assert.equal(await checkoutKey(p,storage),first);
  const {confirmacion_id,...reconstruido}=p;
  assert.equal(await checkoutKey(reconstruido,storage),first);
+});
+
+test('una reserva que vence durante el checkout se retira antes de notificar o confirmar', async t => {
+  const retirados = [{ producto_id: 1, variante_id: 27 }];
+  const originalUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const originalKey = process.env.SUPABASE_SECRET_KEY;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://test.invalid';
+  process.env.SUPABASE_SECRET_KEY = 'prueba';
+  t.after(() => {
+    if (originalUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
+    if (originalKey === undefined) delete process.env.SUPABASE_SECRET_KEY;
+    else process.env.SUPABASE_SECRET_KEY = originalKey;
+  });
+  const escrituras = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    const ruta = new URL(url).pathname.split('/').pop();
+    if (init.method === 'POST') {
+      escrituras.push(ruta);
+      assert.equal(ruta, 'ra_web_order_enqueue_cart');
+      const [item] = JSON.parse(init.body).p_payload.productos;
+      assert.equal(item.referencia, 'RA7126-ORO');
+      return Response.json({ message: 'CART_RESERVATION_EXPIRED', details: JSON.stringify(retirados) },
+        { status: 400 });
+    }
+    const filas = {
+      tiendas: [shop],
+      ra_web_order_control: [{ mode: 'direct', tienda_id: shop.id, negocio_id: shop.negocio_id }],
+      ra_web_orders: [],
+      tienda_productos: [],
+      productos: [{ id: 1, activo: true, tiene_variantes: true, referencia: 'RA7126', solo_ra: true }],
+      producto_variantes: [{ id: 27, producto_id: 1, activo: true, referencia: 'RA7126-ORO' }],
+    }[ruta];
+    assert.ok(filas);
+    return Response.json(filas, {headers:{'content-range':filas.length?'0-0/1':'*/0'}});
+  });
+  const pedido = order();
+  pedido.productos[0].variante_id = 27;
+  const respuesta = await POST({ json: async () => pedido });
+  assert.equal(respuesta.status, 409);
+  assert.deepEqual(await respuesta.json(), { ok: false, codigo: 'CARRITO_ACTUALIZADO', retirados });
+  assert.deepEqual(escrituras, ['ra_web_order_enqueue_cart']);
 });

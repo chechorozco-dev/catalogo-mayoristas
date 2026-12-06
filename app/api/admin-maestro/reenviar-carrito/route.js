@@ -1,4 +1,5 @@
 import {pedidoDirectoHabilitado,registrarPedidoDirecto} from '../../../../lib/integraciones/pedidosDirectos.mjs';
+import {rpcCarrito} from '../../../../lib/catalogo/sesion-carrito-servidor.mjs';
 import { cookies } from "next/headers";
 import crypto from "crypto";
 
@@ -141,7 +142,7 @@ export async function POST(request) {
     // ========================================
 
     const respuestaCarrito = await fetch(
-      `${supabaseUrl}/rest/v1/carritos_web?select=*&id=eq.${encodeURIComponent(
+      `${supabaseUrl}/rest/v1/carritos_web?select=*,ra_live_cart_access(device_session,ra_chat_pedidos(id,numero_web,numero_externo,web_pedido_id))&id=eq.${encodeURIComponent(
         carritoId
       )}&limit=1`,
       {
@@ -175,10 +176,23 @@ export async function POST(request) {
       );
     }
 
-    const productosCarrito =
-      Array.isArray(carrito.productos)
-        ? carrito.productos
-        : [];
+    const access = Array.isArray(carrito.ra_live_cart_access)
+      ? carrito.ra_live_cart_access[0] : carrito.ra_live_cart_access;
+    const registrado = access?.ra_chat_pedidos;
+    if (registrado) {
+      return Response.json({
+        ok: true,
+        mensaje: "Este pedido ya está registrado en WhatsApp Lab.",
+        pedido_id: registrado.web_pedido_id || registrado.id,
+        numero_pedido: registrado.numero_web || `PED${registrado.numero_externo}`,
+      });
+    }
+
+    const productosCarrito = carrito.estado === "COMPLETADO"
+      ? carrito.productos || []
+      : await rpcCarrito("ra_live_cart_current_items", {
+          p_store: carrito.tienda_id, p_session: carrito.sesion_id, p_items: carrito.productos || [],
+        });
 
     if (!productosCarrito.length) {
       return Response.json(
@@ -228,6 +242,7 @@ export async function POST(request) {
 // ========================================
 
 const productosCompletos = [];
+let contieneSoloRa = productosCarrito.some(item => item.solo_ra === true);
 
 for (const item of productosCarrito) {
   // El carrito puede venir de distintas versiones
@@ -301,7 +316,7 @@ for (const item of productosCarrito) {
   if (productoIdValido) {
     try {
       const respuestaProducto = await fetch(
-        `${supabaseUrl}/rest/v1/productos?select=id,infoimagen&id=eq.${encodeURIComponent(
+        `${supabaseUrl}/rest/v1/productos?select=id,infoimagen,solo_ra&id=eq.${encodeURIComponent(
           productoId
         )}&limit=1`,
         {
@@ -323,6 +338,7 @@ for (const item of productosCarrito) {
 
         if (productoSupabase) {
           productoDisponible = true;
+          contieneSoloRa ||= productoSupabase.solo_ra === true;
 
           infoimagen =
             productoSupabase.infoimagen ||
@@ -540,10 +556,14 @@ for (const item of productosCarrito) {
     if(!storeResponse.ok)throw Error('No se pudo verificar la tienda del carrito.');
     const store=(await storeResponse.json())[0];
     if(store?.activa&&await pedidoDirectoHabilitado(store)){
-      const direct=await registrarPedidoDirecto({tienda_id:store.id,
+      const direct=await registrarPedidoDirecto({tienda_id:store.id,sesion_id:access?.device_session || carrito.sesion_id,
        cliente:{nombre:carrito.nombre_cliente||'',cedula:carrito.cedula_cliente||'',whatsapp:carrito.telefono_cliente||'',correo:carrito.correo_cliente||'',direccion:carrito.direccion_cliente||'',ciudad_id:ciudadEncontrada?.ciudad_id||''},
        pago:{forma_pago:formaPago},productos:productosCompletos},store,'cart:'+carrito.id);
       return Response.json({ok:true,mensaje:'Pedido registrado en WhatsApp Lab.',pedido_id:direct.id,numero_pedido:direct.numero_pedido,total_pedido:totalPedido});
+    }
+
+    if (store?.slug === "mayoristas-ra" && store.tipo_tienda === "RA" && contieneSoloRa) {
+      return Response.json({ok:false,error:"Este pedido requiere la confirmación de inventario de WhatsApp Lab."},{status:409});
     }
 
     // ========================================

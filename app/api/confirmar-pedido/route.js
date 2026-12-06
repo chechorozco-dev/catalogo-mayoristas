@@ -1,4 +1,3 @@
-import {esSesionCompartida,sesionOriginal} from "../../../lib/catalogo/sesion-carrito-servidor.mjs";
 import { consultarDisponibilidadCarrito } from "../../../lib/catalogo/consultar-carrito.mjs";
 import {pedidoDirectoHabilitado,registrarPedidoDirecto,directRequestKey,buscarPedidoDirecto} from '../../../lib/integraciones/pedidosDirectos.mjs';
 import {revisarPedidosMake,registrarResultadoMake} from "../../../lib/integraciones/pedidosMakeControl.mjs";
@@ -10,6 +9,12 @@ import {
   PAGO_POR_ACORDAR,
   calcularTotalesVillavo,
 } from "../../../lib/catalogo/pagos-local.mjs";
+
+function carritoActualizado(retirados) {
+  return Response.json({ ok: false, codigo: "CARRITO_ACTUALIZADO", retirados }, {
+    status: 409, headers: { "Cache-Control": "no-store" },
+  });
+}
 
 async function procesarPOST(request) {
   try {
@@ -127,24 +132,6 @@ async function procesarPOST(request) {
       };
     }
 
-    const rpcInventario = async (nombre, parametros) => {
-      const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-      const key = process.env.SUPABASE_SECRET_KEY;
-      const res = await fetch(url + "/rest/v1/rpc/" + nombre, {
-        method: "POST",
-        headers: { apikey: key, Authorization: "Bearer " + key,
-          "Content-Type": "application/json" },
-        body: JSON.stringify(parametros),
-        cache: "no-store",
-      });
-      const json = await res.json().catch(() => null);
-      if (!res.ok) {
-        console.error("Error control inventario SOLO_RA:", nombre, json);
-        throw new Error("Error al validar las unidades disponibles.");
-      }
-      return json;
-    };
-
     // ========================================
     // 1. VALIDAR PRODUCTOS RECIBIDOS
     // ========================================
@@ -178,47 +165,29 @@ async function procesarPOST(request) {
         { status: 503, headers: { "Cache-Control": "no-store" } });
     }
     if (disponibilidad.retirados.length) {
-      return Response.json({ ok: false, codigo: "CARRITO_ACTUALIZADO",
-        retirados: disponibilidad.retirados,
-        error: "Actualiza la página y vuelve a confirmar tu pedido." },
-        { status: 409, headers: { "Cache-Control": "no-store" } });
+      return carritoActualizado(disponibilidad.retirados);
     }
     const productosCompletos = disponibilidad.disponibles.map(({ item, producto, variante }) => ({
       ...item,
+      producto_id: producto.id,
+      variante_id: variante?.id ?? null,
+      referencia: variante?.referencia || producto.referencia || "",
+      nombre: producto.nombre || item.nombre || "",
+      variante: variante?.nombre_variante || "",
       infoimagen: variante?.infoimagen || producto.infoimagen || item.infoimagen || "",
       producto_disponible: true,
       variante_disponible: item.variante_id != null && item.variante_id !== "" ? true : null,
       producto_retirado: false,
     }));
-    const productosLimitados = disponibilidad.disponibles
-      .filter(({ producto }) => producto.solo_ra === true)
-      .map(({ item, producto }) => ({ producto_id: Number(producto.id), cantidad: Number(item.cantidad || 0) }));
-
-    // Verificar reservas ANTES de enviar el pedido a Make.
-    // El servidor consulta los productos reales, nunca confía en
-    // que el navegador diga si son SOLO_RA.
-    let sesionReserva = String(pedido?.sesion_id || "");
-    if(esSesionCompartida(sesionReserva))sesionReserva=await sesionOriginal(tiendaActual.id,sesionReserva);
-    const tiendaReserva = String(pedido?.tienda_id || "");
-    const parametrosInventario = {
-      p_tienda_id: tiendaReserva,
-      p_sesion_id: sesionReserva,
-      p_items: productosLimitados,
-    };
-    if (productosLimitados.length > 0) {
-      if (!sesionReserva || !tiendaReserva) {
-        return Response.json({
-          ok: false,
-          error: "Falta la sesión del carrito para validar un producto de unidades limitadas.",
-        }, { status: 400 });
+    if (!directo && disponibilidad.disponibles.some(({ producto }) => producto.solo_ra)) {
+      if (tiendaActual.slug !== "mayoristas-ra" || tiendaActual.tipo_tienda !== "RA") {
+        return Response.json({ ok: false, error: "Tienda no autorizada." }, { status: 409 });
       }
-      const resultado = await rpcInventario("ra_solo_ra_verificar", parametrosInventario);
-      if (!resultado?.ok) {
-        return Response.json({
-          ok: false,
-          error: resultado?.error || "Una reserva ha vencido. Revisa el carrito.",
-        }, { status: 409 });
-      }
+      // Solo el pedido directo registra la venta y la reserva en la misma transacción.
+      // Respeta también una pausa o un cambio manual a la integración antigua.
+      return Response.json({ ok: false,
+        error: "No se pudo confirmar la disponibilidad de este pedido. Inténtalo más tarde." },
+        { status: 503, headers: { "Cache-Control": "no-store" } });
     }
     // ========================================
     // 3. CREAR NÚMERO ÚNICO DEL PEDIDO
@@ -228,6 +197,7 @@ async function procesarPOST(request) {
     if(directo){
       pedidoCreado=await registrarPedidoDirecto({...pedido,tienda_id:tiendaActual.id,productos:productosCompletos},
         tiendaActual,directRequestKey(pedido,pedido.confirmacion_id));
+      if (pedidoCreado.retirados) return carritoActualizado(pedidoCreado.retirados);
     }else{
     const respuestaSupabase = await fetch(
       `${process.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/pedidos?select=id,numero_pedido`,
@@ -352,33 +322,6 @@ async function procesarPOST(request) {
         if(!response.ok)console.error("No fue posible guardar alerta push:",response.status);
       }catch(e){
         console.error("Fallo no crítico en alerta push:",e instanceof Error?e.name:"Error");
-      }
-    }
-
-    // Enviar a Make exitosamente confirma el pedido.
-    // Descontar SOLO_RA de forma atómica e idempotente (por pedido_id).
-    // Stock 0 desaparece del catálogo público, sin borrar el registro.
-    if (productosLimitados.length > 0) {
-      try {
-        const descontado = await rpcInventario("ra_solo_ra_consumir", {
-          p_pedido_id: pedidoCreado.id,
-          ...parametrosInventario,
-        });
-        if (!descontado?.ok) throw new Error(descontado?.error || "Sin confirmación de inventario");
-      } catch (errorInventario) {
-        // Make ya recibió el pedido. No devolver un fallo genérico que
-        // induzca al cliente a crear otro pedido duplicado.
-        console.error("REVISAR INVENTARIO PEDIDO CONFIRMADO:", {
-          pedido_id: pedidoCreado.id,
-          numero_pedido: pedidoCreado.numero_pedido,
-          error: errorInventario.message,
-        });
-        return Response.json({
-          ok: true,
-          inventario_pendiente: true,
-          pedido_id: pedidoCreado.id,
-          numero_pedido: pedidoCreado.numero_pedido,
-        });
       }
     }
 
