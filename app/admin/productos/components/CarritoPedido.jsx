@@ -1,13 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import FotoOptimizada from "../../../components/FotoOptimizada";
 import { usePermisoApartar } from "../../../../lib/apartados/usePermisoApartar";
+import { permiteContraentrega } from "../../../../lib/catalogo/checkout.mjs";
 import { formatoPrecio } from "../../../../lib/catalogo/formatos.mjs";
 
 export default function Carrito({
   abierto,
   cliente,
+  aplicaMinimoContraentrega,
+  onPreciosActualizados,
   cerrar,
   carrito,
   aumentar,
@@ -18,7 +21,7 @@ export default function Carrito({
   const [mostrarPago, setMostrarPago] =
     useState(false);
 
-  const [formaPago, setFormaPago] =
+  const [pagoElegido, setFormaPago] =
     useState("");
 
   const [enviando, setEnviando] =
@@ -31,7 +34,6 @@ export default function Carrito({
     useState(null);
 
   const puedeApartar = usePermisoApartar(abierto ? cliente : null);
-  if (!abierto) return null;
 
   const unidades = carrito.reduce(
     (total, item) =>
@@ -47,6 +49,15 @@ export default function Carrito({
     0
   );
 
+  const contraentregaDisponible = !aplicaMinimoContraentrega || permiteContraentrega(subtotal);
+  const formaPago = contraentregaDisponible ? pagoElegido : "TRANSFERENCIA";
+
+  useEffect(() => {
+    if (mostrarPago && !contraentregaDisponible) setFormaPago("TRANSFERENCIA");
+  }, [mostrarPago, contraentregaDisponible]);
+
+  if (!abierto) return null;
+
   const porcentajeDescuento =
     formaPago === "TRANSFERENCIA" ? 6 : 0;
 
@@ -59,7 +70,7 @@ export default function Carrito({
     subtotal - descuento;
 
   function abrirFormaPago() {
-    setFormaPago("");
+    setFormaPago(contraentregaDisponible ? "" : "TRANSFERENCIA");
     setErrorPedido("");
     setPedidoExitoso(null);
     setMostrarPago(true);
@@ -145,6 +156,12 @@ export default function Carrito({
       );
 
       const data = await response.json();
+
+      if (response.status === 409 && data.codigo === "PAGO_NO_DISPONIBLE" && data.precios?.length) {
+        onPreciosActualizados(data.precios);
+        setFormaPago("TRANSFERENCIA");
+        return;
+      }
 
       if (!response.ok || !data.ok) {
         throw new Error(
@@ -680,16 +697,18 @@ export default function Carrito({
                       Forma de pago
                     </h2>
 
-                    <p
-                      style={{
-                        margin: 0,
-                        color: "#777",
-                        fontSize:
-                          "14px",
-                      }}
-                    >
-                      Selecciona cómo deseas pagar tu pedido.
-                    </p>
+                    {contraentregaDisponible && (
+                      <p
+                        style={{
+                          margin: 0,
+                          color: "#777",
+                          fontSize:
+                            "14px",
+                        }}
+                      >
+                        Selecciona cómo deseas pagar tu pedido.
+                      </p>
+                    )}
                   </div>
 
                   <button
@@ -722,6 +741,7 @@ export default function Carrito({
 
                 <button
                   type="button"
+                  aria-pressed={formaPago === "TRANSFERENCIA"}
                   disabled={enviando}
                   onClick={() => {
                     setFormaPago(
@@ -800,53 +820,56 @@ export default function Carrito({
 
                 {/* PAGO EN CASA */}
 
-                <button
-                  type="button"
-                  disabled={enviando}
-                  onClick={() => {
-                    setFormaPago(
-                      "PAGO EN CASA"
-                    );
-                    setErrorPedido("");
-                  }}
-                  style={{
-                    width: "100%",
-                    marginTop: "10px",
-                    padding: "17px",
-                    border:
-                      formaPago ===
-                      "PAGO EN CASA"
-                        ? "2px solid #222"
-                        : "1px solid #ddd",
-                    borderRadius: "14px",
-                    background:
-                      formaPago ===
-                      "PAGO EN CASA"
-                        ? "#f7f7f7"
-                        : "#fff",
-                    cursor: "pointer",
-                    textAlign: "left",
-                  }}
-                >
-                  <strong
+                {contraentregaDisponible && (
+                  <button
+                    type="button"
+                    aria-pressed={formaPago === "PAGO EN CASA"}
+                    disabled={enviando}
+                    onClick={() => {
+                      setFormaPago(
+                        "PAGO EN CASA"
+                      );
+                      setErrorPedido("");
+                    }}
                     style={{
-                      fontSize: "16px",
+                      width: "100%",
+                      marginTop: "10px",
+                      padding: "17px",
+                      border:
+                        formaPago ===
+                        "PAGO EN CASA"
+                          ? "2px solid #222"
+                          : "1px solid #ddd",
+                      borderRadius: "14px",
+                      background:
+                        formaPago ===
+                        "PAGO EN CASA"
+                          ? "#f7f7f7"
+                          : "#fff",
+                      cursor: "pointer",
+                      textAlign: "left",
                     }}
                   >
-                    🏠 Pago en casa
-                  </strong>
+                    <strong
+                      style={{
+                        fontSize: "16px",
+                      }}
+                    >
+                      🏠 Pago en casa
+                    </strong>
 
-                  <p
-                    style={{
-                      margin:
-                        "8px 0 0",
-                      color: "#666",
-                      fontSize: "13px",
-                    }}
-                  >
-                    Pagas al recibir. Esta forma de pago no aplica descuento.
-                  </p>
-                </button>
+                    <p
+                      style={{
+                        margin:
+                          "8px 0 0",
+                        color: "#666",
+                        fontSize: "13px",
+                      }}
+                    >
+                      Pagas al recibir. Esta forma de pago no aplica descuento.
+                    </p>
+                  </button>
+                )}
 
                 {/* RESUMEN */}
 

@@ -1,4 +1,5 @@
 import {revisarPedidosMake,registrarResultadoMake} from "../../../../lib/integraciones/pedidosMakeControl.mjs";
+import { esNegocioMayoristasRA, permiteContraentrega } from "../../../../lib/catalogo/checkout.mjs";
 import { registrarActividadWeb } from "../../../../lib/integraciones/actividad.mjs";
 import { NextResponse, after } from "next/server";
 import crypto from "crypto";
@@ -834,6 +835,13 @@ if (
         0
       )
     );
+    if (formaPago === "PAGO EN CASA" && esNegocioMayoristasRA(tienda.negocio_id) && !permiteContraentrega(subtotal)) {
+      return responder({ ok: false, codigo: "PAGO_NO_DISPONIBLE",
+        precios: productosFinales.map(({ producto_id, variante_id, costo_unitario }) => ({
+          producto_id, variante_id, precio: costo_unitario,
+        })),
+        mensaje: "Revisa la forma de pago y vuelve a confirmar." }, 409);
+    }
 
     /* -----------------------------------------------------
        7. DESCUENTO

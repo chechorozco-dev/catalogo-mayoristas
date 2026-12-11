@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import FotoOptimizada from "../../components/FotoOptimizada";
 import { formatoPrecio } from "../../../lib/catalogo/formatos.mjs";
+import { actualizarPreciosCarrito } from "../../../lib/catalogo/carrito-disponibilidad.mjs";
 import { estadoPublicacionProducto, claveProducto } from "../../../lib/catalogo/publicacion.mjs";
 import { GaleriaProducto, VisorImagen } from "./components/GaleriasProducto";
 import EditorPrecios from "./components/EditorPrecios";
@@ -3435,6 +3436,10 @@ async function publicarProductoAhora(productoId) {
 
       <CarritoPedido
         cliente={clienteCarrito}
+        aplicaMinimoContraentrega={tiendaActual?.aplica_minimo_contraentrega}
+        onPreciosActualizados={precios =>
+          setCarrito(actual => actualizarPreciosCarrito(actual, precios, "costo"))
+        }
         abierto={carritoAbierto}
         cerrar={() =>
           setCarritoAbierto(false)
