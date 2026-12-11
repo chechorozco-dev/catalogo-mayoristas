@@ -1,4 +1,6 @@
 import { consultarDisponibilidadCarrito } from "../../../lib/catalogo/consultar-carrito.mjs";
+import { permiteContraentrega } from "../../../lib/catalogo/checkout.mjs";
+import { esMayoristaPrincipal } from "../../../lib/catalogo/reservas-solo-ra.mjs";
 import {pedidoDirectoHabilitado,registrarPedidoDirecto,directRequestKey,buscarPedidoDirecto} from '../../../lib/integraciones/pedidosDirectos.mjs';
 import {revisarPedidosMake,registrarResultadoMake} from "../../../lib/integraciones/pedidosMakeControl.mjs";
 import { registrarActividadWeb } from "../../../lib/integraciones/actividad.mjs";
@@ -156,9 +158,14 @@ async function procesarPOST(request) {
 
     // Comprobar la publicación real antes de reservar, crear o enviar el pedido.
     // Los checkouts antiguos también deben revisar las referencias retiradas.
+    const esPrincipal = esMayoristaPrincipal(tiendaActual);
+    const pago = pedido?.pago?.forma_pago;
+    const validarContraentrega = esPrincipal && pago === "CONTRA_ENTREGA";
     let disponibilidad;
     try {
-      disponibilidad = await consultarDisponibilidadCarrito(tiendaActual, productosRecibidos);
+      disponibilidad = await consultarDisponibilidadCarrito(tiendaActual, productosRecibidos, {
+        incluirPrecioMayorista: validarContraentrega,
+      });
     } catch {
       return Response.json({ ok: false,
         error: "No pudimos comprobar la disponibilidad. Tus productos siguen guardados; vuelve a intentar." },
@@ -166,6 +173,34 @@ async function procesarPOST(request) {
     }
     if (disponibilidad.retirados.length) {
       return carritoActualizado(disponibilidad.retirados);
+    }
+    if (esPrincipal && pago !== "TRANSFERENCIA" && pago !== "CONTRA_ENTREGA") {
+      return Response.json({ ok: false, error: "Elige cómo quieres pagar." }, { status: 400 });
+    }
+    if (validarContraentrega) {
+      let subtotalPedido = 0;
+      let subtotalCatalogo = 0;
+      const preciosActualizados = [];
+      for (const { item, producto, variante } of disponibilidad.disponibles) {
+        const precio = Number((variante ?? producto).costo);
+        const precioPedido = Number(item.precio_unitario);
+        const cantidad = Number(item.cantidad);
+        if (!Number.isSafeInteger(cantidad) || cantidad < 1 || cantidad > 9999 ||
+            !Number.isSafeInteger(precio) || precio <= 0 ||
+            !Number.isSafeInteger(precioPedido) || precioPedido <= 0 || precioPedido > 99999999) {
+          return Response.json({ ok: false, error: "Revisa los productos de tu carrito y vuelve a confirmar." }, { status: 409 });
+        }
+        subtotalPedido += precioPedido * cantidad;
+        subtotalCatalogo += precio * cantidad;
+        if (precioPedido !== precio) {
+          preciosActualizados.push({ producto_id: producto.id, variante_id: variante?.id ?? null, precio });
+        }
+      }
+      if (!permiteContraentrega(subtotalPedido) || !permiteContraentrega(subtotalCatalogo)) {
+        return Response.json({ ok: false, codigo: "PAGO_NO_DISPONIBLE",
+          precios: !permiteContraentrega(subtotalCatalogo) ? preciosActualizados : [],
+          error: "Revisa la forma de pago y vuelve a confirmar." }, { status: 409 });
+      }
     }
     const productosCompletos = disponibilidad.disponibles.map(({ item, producto, variante }) => ({
       ...item,
@@ -180,7 +215,7 @@ async function procesarPOST(request) {
       producto_retirado: false,
     }));
     if (!directo && disponibilidad.disponibles.some(({ producto }) => producto.solo_ra)) {
-      if (tiendaActual.slug !== "mayoristas-ra" || tiendaActual.tipo_tienda !== "RA") {
+      if (!esPrincipal) {
         return Response.json({ ok: false, error: "Tienda no autorizada." }, { status: 409 });
       }
       // Solo el pedido directo registra la venta y la reserva en la misma transacción.
@@ -300,7 +335,7 @@ async function procesarPOST(request) {
     // Aviso a RA WhatsApp Lab: cola interna después de confirmar con Make.
     // Solo la web RA principal genera push. No afecta la compra ni el
     // inventario si la infraestructura de notificaciones está caída.
-    if(tiendaActual.slug==="mayoristas-ra"&&tiendaActual.tipo_tienda==="RA"){
+    if(esPrincipal){
       try {
         const total=Number(pedidoCompleto.valores?.total_pedido || 0);
         const response=await fetch(

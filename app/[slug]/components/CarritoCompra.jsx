@@ -7,6 +7,10 @@ import { pasoConErrores, validarDatosCompra } from "../../../lib/catalogo/checko
 import "./carrito-compra.css";
 
 const PASOS = ["Productos", "Tus datos", "Confirmar"];
+const METODOS_PAGO = [
+  ["CONTRA_ENTREGA", "Pago contra entrega", "Pagas cuando recibes tu pedido"],
+  ["TRANSFERENCIA", "Transferencia bancaria", "Ahorras el 6% en los productos"],
+];
 
 function Campo({ nombre, titulo, ayuda = "", error, children }) {
   return (
@@ -92,7 +96,7 @@ export default function CarritoCompra({
   carrito, cantidadTotal, totalCarrito, totalPedido, costoEnvio, descuento, envioGratis,
   formatoPrecio, esTiendaRA, esPuntoVillavo, esMayoristaPrincipal, nombreTienda,
   cliente, onCliente, ciudad, onCiudad, ciudades, cargandoCiudades, cargandoPerfil,
-  modalidad, onModalidad, pago, onPago, errores, onErrores, enviando, enviado,
+  modalidad, onModalidad, pago, onPago, soloTransferencia, errores, onErrores, enviando, enviado,
   onConfirmar, onCerrar, onVaciar, onAumentar, onDisminuir, onEliminar,
   onWhatsapp, onPaso, onReintentarCiudades,
 }) {
@@ -284,7 +288,23 @@ export default function CarritoCompra({
             <>
               <div className="ra-compra__intro"><span>Paso 3 de 3</span><h3>Confirma tu pedido</h3><p>Revisa la entrega y el total antes de enviarlo.</p></div>
               <div className="ra-compra__destino"><div><h4>{retiro ? "Recoges en el local" : "Datos de entrega"}</h4><button type="button" className="ra-compra__enlace" disabled={enviando} onClick={() => irA(1)}>Editar datos</button></div><strong>{cliente.nombre}</strong><span>WhatsApp: {cliente.telefono}</span>{!retiro && <><span>{cliente.direccion}</span><span>{ciudad?.ciudad_departamento}</span></>}</div>
-              {esPuntoVillavo ? <p className="ra-compra__nota"><strong>Pago por acordar por WhatsApp.</strong> Te contactaremos para confirmar el pago {retiro ? "y la recogida" : "antes del despacho"}.</p> : <fieldset className="ra-compra__opciones" id="compra-campo-pago"><legend>¿Cómo quieres pagar?</legend>{[["CONTRA_ENTREGA", "Pago contra entrega", "Pagas cuando recibes tu pedido"], ["TRANSFERENCIA", "Transferencia bancaria", "Ahorras el 6% en los productos"]].map(([valor, tituloOpcion, ayuda]) => <label key={valor} className={pago === valor ? "ra-compra__seleccionada" : ""}><input type="radio" id={valor === "CONTRA_ENTREGA" ? "compra-pago" : undefined} name="pago" value={valor} checked={pago === valor} disabled={enviando} onChange={() => { onPago(valor); onErrores({ ...errores, pago: "", envio: "" }); }} /><span><strong>{tituloOpcion}</strong><small>{ayuda}</small></span>{valor === "TRANSFERENCIA" && <span className="ra-compra__descuento">−6%</span>}</label>)}<span className="ra-compra__ayuda ra-compra__error" role={errores.pago ? "alert" : undefined}>{errores.pago || "\u00a0"}</span></fieldset>}
+              {esPuntoVillavo ? <p className="ra-compra__nota"><strong>Pago por acordar por WhatsApp.</strong> Te contactaremos para confirmar el pago {retiro ? "y la recogida" : "antes del despacho"}.</p> : (
+                <fieldset className="ra-compra__opciones" id="compra-campo-pago">
+                  <legend>¿Cómo quieres pagar?</legend>
+                  {METODOS_PAGO.filter(([valor]) => !soloTransferencia || valor === "TRANSFERENCIA").map(([valor, tituloOpcion, ayuda], indice) => (
+                    <label key={valor} className={pago === valor ? "ra-compra__seleccionada" : ""}>
+                      <input type="radio" id={indice === 0 ? "compra-pago" : undefined}
+                        name="pago" value={valor} checked={pago === valor} disabled={enviando}
+                        onChange={() => { onPago(valor); onErrores({ ...errores, pago: "", envio: "" }); }} />
+                      <span><strong>{tituloOpcion}</strong><small>{ayuda}</small></span>
+                      {valor === "TRANSFERENCIA" && <span className="ra-compra__descuento">−6%</span>}
+                    </label>
+                  ))}
+                  <span className="ra-compra__ayuda ra-compra__error" role={!pago && errores.pago ? "alert" : undefined}>
+                    {(!pago && errores.pago) || "\u00a0"}
+                  </span>
+                </fieldset>
+              )}
               <div className="ra-compra__resumen" aria-label="Resumen del pedido">
                 <div><span>{cantidadTotal} {cantidadTotal === 1 ? "producto" : "productos"}</span><strong>{formatoPrecio(totalCarrito)}</strong></div>
                 {descuento > 0 && <div className="ra-compra__ahorro"><span>Descuento por transferencia (6%)</span><strong>−{formatoPrecio(descuento)}</strong></div>}

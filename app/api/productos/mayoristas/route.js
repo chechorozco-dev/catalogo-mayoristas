@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { fetchSupabasePaginado, dividirEnBloques } from "../../../../lib/supabasePagination";
+import { esNegocioMayoristasRA } from "../../../../lib/catalogo/checkout.mjs";
 import { normalizarMoneda } from "../../../../lib/catalogo/monedas.mjs";
 
 export const dynamic = "force-dynamic";
@@ -704,6 +705,7 @@ nombre:
       tipo_tienda:
         tienda.tipo_tienda || "CLIENTE",
       moneda: normalizarMoneda(tienda.moneda),
+      aplica_minimo_contraentrega: esNegocioMayoristasRA(tienda.negocio_id),
     },
 
     total:

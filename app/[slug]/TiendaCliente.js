@@ -12,8 +12,8 @@ import GaleriaProducto from "./components/GaleriaProducto";
 import CarritoCompra from "./components/CarritoCompra";
 import useDisponibilidadCarrito from "./components/useDisponibilidadCarrito";
 import { cantidadPorProducto, quitarReservasVencidas } from "../../lib/catalogo/reservas-carrito.mjs";
-import { confirmarCarritoVigente, identidadItemCarrito, quitarProductosRetirados } from "../../lib/catalogo/carrito-disponibilidad.mjs";
-import { validarDatosCompra } from "../../lib/catalogo/checkout.mjs";
+import { actualizarPreciosCarrito, confirmarCarritoVigente, identidadItemCarrito, quitarProductosRetirados } from "../../lib/catalogo/carrito-disponibilidad.mjs";
+import { permiteContraentrega, validarDatosCompra } from "../../lib/catalogo/checkout.mjs";
 import { fotosProducto } from "../../lib/catalogo/pdf-layout.mjs";
 
 const CATEGORIAS_PRINCIPALES = [
@@ -361,7 +361,7 @@ const [cargandoPerfilAutorizado, setCargandoPerfilAutorizado] = useState(false);
 
 // FORMA DE PAGO
 // "CONTRA_ENTREGA" o "TRANSFERENCIA"
-const [formaPago, setFormaPago] = useState("");
+const [pagoElegido, setFormaPago] = useState("");
 const [modalidadEntrega, setModalidadEntrega] = useState("");
 // Se declaran después del estado para no repetir el problema de TDZ/hooks.
 const retiroVillavo = esPuntoVillavo && modalidadEntrega === "RECOGER";
@@ -383,6 +383,17 @@ const [carrito, setCarrito] = useState([]);
 const [carritoCargado, setCarritoCargado] = useState(false);
 const [carritoAbierto, setCarritoAbierto] = useState(false);
 const [sesionCarrito, setSesionCarrito] = useState("");
+const totalCarrito = carrito.reduce(
+  (total, item) => total + Number(item.precio || 0) * Number(item.cantidad || 0), 0
+);
+const soloTransferencia = esMayoristaPrincipal && !permiteContraentrega(totalCarrito);
+const formaPago = soloTransferencia ? "TRANSFERENCIA" : pagoElegido;
+useEffect(() => {
+  if (soloTransferencia && carrito.length && (formularioCompraAbierto || pagoElegido === "CONTRA_ENTREGA")) {
+    setFormaPago("TRANSFERENCIA");
+  }
+}, [soloTransferencia, carrito.length, formularioCompraAbierto, pagoElegido]);
+
 const { aplicarRetirados, revisar } = useDisponibilidadCarrito({
   tiendaId, sesion: sesionCarrito, reservasEnCurso, carrito, cargado: carritoCargado, abierto: carritoAbierto,
   suspendido: enviandoPedido || pedidoEnviado, setCarrito,
@@ -647,7 +658,7 @@ useEffect(() => {
   if (!sesionCarrito) return;
   if (!tiendaId) return;
   if (!visitanteId) return;
-  if (formularioCompraAbierto || formaPago || (esPuntoVillavo && modalidadEntrega)) return;
+  if (formularioCompraAbierto || pagoElegido || (esPuntoVillavo && modalidadEntrega)) return;
   if (pedidoEnviado) return;
 
   // No creamos seguimiento mientras
@@ -707,7 +718,7 @@ useEffect(() => {
 // ========================================
 
 useEffect(() => {
-  if (!formularioCompraAbierto && !formaPago && !esPuntoVillavo) return;
+  if (!formularioCompraAbierto && !pagoElegido && !esPuntoVillavo) return;
   if (!carritoCargado || errorCarrito) return;
   if (!sesionCarrito) return;
   if (!tiendaId) return;
@@ -779,6 +790,7 @@ ciudad:
   direccionCliente,
   ciudadSeleccionada,
   formaPago,
+  pagoElegido,
   pedidoEnviado,
 ]);
   // ========================================
@@ -1000,13 +1012,6 @@ useEffect(() => {
     (total, item) => total + Number(item.cantidad || 0),
     0
   );
-
-  const totalCarrito = carrito.reduce(
-  (total, item) =>
-    total +
-    Number(item.precio || 0) * Number(item.cantidad || 0),
-  0
-);
 
 // ========================================
 // TOTALES DEL CHECKOUT RA
@@ -1509,8 +1514,12 @@ confirmacionEnCurso.current = true;
     }, retirados => {
       aplicarRetirados(retirados);
       carritoConfirmado = quitarProductosRetirados(carritoConfirmado, retirados);
-    });
-    if (confirmado.vacio) return;
+    }, { esMayoristaPrincipal });
+    if (confirmado.preciosActualizados) {
+      setCarrito(actual => actualizarPreciosCarrito(actual, confirmado.preciosActualizados, "precio"));
+      return;
+    }
+    if (confirmado.vacio || confirmado.revisarPago) return;
     pedido = confirmado.pedido;
     const datos = confirmado.datos;
 
@@ -2824,7 +2833,7 @@ try {
     onReintentarCiudades={() => setIntentoCiudades(actual => actual + 1)}
     cargandoPerfil={cargandoPerfilAutorizado}
     modalidad={modalidadEntrega} onModalidad={setModalidadEntrega}
-    pago={formaPago} onPago={setFormaPago}
+    pago={formaPago} onPago={setFormaPago} soloTransferencia={soloTransferencia}
     errores={erroresCompra} onErrores={setErroresCompra}
     enviando={enviandoPedido} enviado={pedidoEnviado}
     onConfirmar={confirmarPedido} onPaso={paso => setFormularioCompraAbierto(paso > 0)}

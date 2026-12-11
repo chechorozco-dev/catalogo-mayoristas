@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { consultarDisponibilidadCarrito } from "../lib/catalogo/consultar-carrito.mjs";
-import { quitarProductosRetirados, confirmarCarritoVigente } from "../lib/catalogo/carrito-disponibilidad.mjs";
+import { actualizarPreciosCarrito, quitarProductosRetirados, confirmarCarritoVigente } from "../lib/catalogo/carrito-disponibilidad.mjs";
 
 registerHooks({ resolve(specifier, context, next) {
   if (specifier === "next/server") return { url: "data:text/javascript,export function after(callback){}", shortCircuit: true };
@@ -132,6 +132,53 @@ test("la confirmación silenciosa recalcula descuento y flete y solo envía los 
   assert.equal(resultado.datos.ok, true);
   assert.equal(resultado.pedido.productos.length, 1);
   assert.equal(retirados.length, 1);
+});
+
+test("si una referencia retirada deja el pedido por debajo del mínimo, el cliente revisa el pago antes de confirmar", async () => {
+  const pedido = {
+    pago: { forma_pago: "CONTRA_ENTREGA" },
+    productos: [
+      { producto_id: 1, cantidad: 1, precio_unitario: 35000 },
+      { producto_id: 2, cantidad: 1, precio_unitario: 25000 },
+    ],
+    valores: { subtotal_productos: 60000, costo_envio_original: 30000 },
+  };
+  const lineaRetirada = { producto_id: 2 };
+  const enviar = test.mock.fn(async () =>
+    Response.json({ codigo: "CARRITO_ACTUALIZADO", retirados: [lineaRetirada] }, { status: 409 }));
+  const actualizarCarrito = test.mock.fn();
+  const resultado = await confirmarCarritoVigente(pedido, enviar, actualizarCarrito, { esMayoristaPrincipal: true });
+
+  assert.equal(enviar.mock.callCount(), 1);
+  assert.deepEqual(actualizarCarrito.mock.calls[0].arguments, [[lineaRetirada]]);
+  assert.equal(resultado.revisarPago, true);
+  assert.equal(resultado.pedido.valores.subtotal_productos, 35000);
+  assert.equal(resultado.pedido.valores.total_pedido, 65000);
+});
+
+test("cuando baja el precio de una variante, se actualiza esa línea antes de volver a elegir el pago", async t => {
+  const pedido = {
+    pago: { forma_pago: "CONTRA_ENTREGA" },
+    productos: [{ producto_id: 1, variante_id: 20, cantidad: 1, precio_unitario: 60000 }],
+  };
+  const precios = [{ producto_id: 1, variante_id: 20, precio: 35000 }];
+  const enviar = t.mock.fn(async () =>
+    Response.json({ codigo: "PAGO_NO_DISPONIBLE", precios }, { status: 409 }));
+  const retirar = t.mock.fn();
+  const resultado = await confirmarCarritoVigente(pedido, enviar, retirar, { esMayoristaPrincipal: true });
+
+  assert.equal(enviar.mock.callCount(), 1);
+  assert.equal(retirar.mock.callCount(), 0);
+  assert.deepEqual(resultado.preciosActualizados, precios);
+  for (const campo of ["precio", "costo"]) {
+    const carrito = [
+      { id: 1, variante_id: 20, cantidad: 1, [campo]: 60000 },
+      { id: 1, variante_id: 21, cantidad: 2, [campo]: 45000 },
+    ];
+    const actualizado = actualizarPreciosCarrito(carrito, resultado.preciosActualizados, campo);
+    assert.deepEqual(actualizado, [{ ...carrito[0], [campo]: 35000 }, carrito[1]]);
+    assert.equal(carrito[0][campo], 60000);
+  }
 });
 
 test("si se retira todo el carrito no se envía un pedido vacío", async () => {
