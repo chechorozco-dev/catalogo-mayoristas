@@ -15,7 +15,7 @@ const { GET } = await import("../app/api/ciudades-envio/route.js");
 
 const yopal = {
   ciudad_id: "YOPAL\\CASA\\COL", ciudad_departamento: "YOPAL, CASANARE",
-  activa: true, costo_envio: 10000, tiempo_estimado: "DE 1 A 2 DIAS",
+  activa: true, costo_envio: 10000, tiempo_estimado: "DE 1 A 2 DIAS", pago_en_casa: "SI HAY PAGO EN CASA",
 };
 const yopalosa = {
   ...yopal, ciudad_id: "NUNCHIA YOPALOSA\\CASA\\COL",
@@ -39,6 +39,8 @@ function simularSupabase(t, falla = false) {
     assert.equal(pathname, "/rest/v1/ciudades_envio");
     assert.equal(p.get("order"), "ciudad_departamento.asc,ciudad_id.asc");
     assert.ok(p.get("select").split(",").includes("activa"));
+    assert.ok(p.get("select").split(",").includes("pago_en_casa"));
+    assert.ok(p.get("select").split(",").includes("validar_recaudo_web"));
     assert.equal(p.has("activa"), false);
     const inicio = Number(p.get("offset"));
     if (falla && inicio > 0) return new Response("Error de prueba", { status: 503 });
@@ -55,7 +57,7 @@ test("carga todas las ciudades aunque Supabase entregue menos filas que las soli
   assert.equal(respuesta.status, 200);
   const { ciudades } = await respuesta.json();
   assert.deepEqual(ciudades.map(c => c.ciudad_id), filas.slice(1).map(c => c.ciudad_id));
-  assert.deepEqual(ciudades[820], { ...yopalosa, costo_envio: null, tiempo_estimado: null });
+  assert.deepEqual(ciudades[820], { ...yopalosa, costo_envio: null, tiempo_estimado: null, pago_en_casa: null });
   assert.deepEqual(ciudades.at(-2), yopal);
   assert.deepEqual(ciudades.at(-1), filas.at(-1));
 });

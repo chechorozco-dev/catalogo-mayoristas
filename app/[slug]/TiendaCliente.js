@@ -387,7 +387,7 @@ const [sesionCarrito, setSesionCarrito] = useState("");
 const totalCarrito = carrito.reduce(
   (total, item) => total + Number(item.precio || 0) * Number(item.cantidad || 0), 0
 );
-const soloTransferencia = esMayoristaPrincipal && !permiteContraentrega(totalCarrito);
+const soloTransferencia = esMayoristaPrincipal && !permiteContraentrega(totalCarrito, ciudadSeleccionada);
 const formaPago = soloTransferencia ? "TRANSFERENCIA" : pagoElegido;
 useEffect(() => {
   if (soloTransferencia && carrito.length && (formularioCompraAbierto || pagoElegido === "CONTRA_ENTREGA")) {
@@ -1524,6 +1524,14 @@ confirmacionEnCurso.current = true;
     }, { esMayoristaPrincipal });
     if (confirmado.preciosActualizados) {
       setCarrito(actual => actualizarPreciosCarrito(actual, confirmado.preciosActualizados, "precio"));
+      return;
+    }
+    if (confirmado.sinContraentrega) {
+      // La cobertura cambió con el carrito abierto. Mostrar el nuevo total y esperar otra confirmación.
+      const actualizar = c => c?.ciudad_id === pedido.cliente.ciudad_id ? { ...c, validar_recaudo_web: true, pago_en_casa: "NO HAY PAGO EN CASA" } : c;
+      setCiudadesEnvio(lista => lista.map(actualizar));
+      setCiudadSeleccionada(actualizar);
+      setErroresCompra({ envio: confirmado.sinContraentrega });
       return;
     }
     if (confirmado.vacio || confirmado.revisarPago) return;

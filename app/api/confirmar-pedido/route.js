@@ -1,6 +1,6 @@
 import { consultarDisponibilidadCarrito } from "../../../lib/catalogo/consultar-carrito.mjs";
 import { tieneTarifa } from "../../../lib/catalogo/ciudades.mjs";
-import { permiteContraentrega } from "../../../lib/catalogo/checkout.mjs";
+import { ciudadPermiteContraentrega, permiteContraentrega } from "../../../lib/catalogo/checkout.mjs";
 import { esMayoristaPrincipal } from "../../../lib/catalogo/reservas-solo-ra.mjs";
 import {pedidoDirectoHabilitado,registrarPedidoDirecto,directRequestKey,buscarPedidoDirecto} from '../../../lib/integraciones/pedidosDirectos.mjs';
 import {revisarPedidosMake,registrarResultadoMake} from "../../../lib/integraciones/pedidosMakeControl.mjs";
@@ -24,7 +24,7 @@ function carritoActualizado(retirados) {
 async function consultarTarifa(ciudadId) {
   const respuesta = await fetch(
     process.env.NEXT_PUBLIC_SUPABASE_URL +
-      "/rest/v1/ciudades_envio?select=ciudad_id,ciudad_departamento,tiempo_estimado,costo_envio,activa" +
+      "/rest/v1/ciudades_envio?select=ciudad_id,ciudad_departamento,tiempo_estimado,costo_envio,activa,pago_en_casa,validar_recaudo_web" +
       "&ciudad_id=eq." + encodeURIComponent(ciudadId) + "&limit=1",
     { headers: { apikey: process.env.SUPABASE_SECRET_KEY,
       Authorization: "Bearer " + process.env.SUPABASE_SECRET_KEY },
@@ -228,10 +228,14 @@ async function procesarPOST(request) {
         error: "No se pudo confirmar la disponibilidad de este pedido. Inténtalo más tarde." },
         { status: 503, headers: { "Cache-Control": "no-store" } });
     }
-    if (!directo && esPrincipal) {
+    if (esPrincipal && (!directo || validarContraentrega)) {
       const ciudadId = String(pedido?.cliente?.ciudad_id || "").trim();
       if (!ciudadId || ciudadId.length > 150) throw new Error("INVALID_SHIPPING_CITY");
-      await consultarTarifa(ciudadId);
+      const destino = await consultarTarifa(ciudadId);
+      if (validarContraentrega && !ciudadPermiteContraentrega(destino)) {
+        return Response.json({ ok: false, codigo: "DESTINO_SIN_CONTRAENTREGA",
+          error: "Este destino solo admite transferencia. Revisa el total antes de confirmar." }, { status: 409 });
+      }
     }
     // ========================================
     // 3. CREAR NÚMERO ÚNICO DEL PEDIDO
