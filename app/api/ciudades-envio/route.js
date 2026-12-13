@@ -11,7 +11,7 @@ export async function GET() {
     }
 
     const url = new URL("/rest/v1/ciudades_envio", supabaseUrl);
-    url.searchParams.set("select", "ciudad_id,ciudad_departamento,tiempo_estimado,costo_envio,activa");
+    url.searchParams.set("select", "ciudad_id,ciudad_departamento,tiempo_estimado,costo_envio,activa,pago_en_casa,validar_recaudo_web");
     url.searchParams.set("ciudad_id", "neq.CIUDAD"); // Encabezado de la importación original.
     url.searchParams.set("order", "ciudad_departamento.asc,ciudad_id.asc");
     const respuesta = await fetchSupabasePaginado(url, {
@@ -26,7 +26,7 @@ export async function GET() {
     // Un destino pendiente permite consultar el flete, nunca ofrecer una tarifa antigua.
     const ciudades = (await respuesta.json()).map(ciudad => tieneTarifa(ciudad)
       ? ciudad
-      : { ...ciudad, costo_envio: null, tiempo_estimado: null });
+      : { ...ciudad, costo_envio: null, tiempo_estimado: null, pago_en_casa: null });
     return NextResponse.json({ ciudades }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     console.error("Error en API ciudades-envio:", error);
