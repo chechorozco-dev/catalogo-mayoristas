@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import FotoOptimizada from "../../components/FotoOptimizada";
-import { limpiarTexto } from "../../../lib/catalogo/formatos.mjs";
+import { buscarCiudades, enlaceConsultaFlete, tieneTarifa } from "../../../lib/catalogo/ciudades.mjs";
 import { pasoConErrores, validarDatosCompra } from "../../../lib/catalogo/checkout.mjs";
 import "./carrito-compra.css";
 
 const PASOS = ["Productos", "Tus datos", "Confirmar"];
+const BLOQUE_CIUDADES = 40;
 const METODOS_PAGO = [
   ["CONTRA_ENTREGA", "Pago contra entrega", "Pagas cuando recibes tu pedido"],
   ["TRANSFERENCIA", "Transferencia bancaria", "Ahorras el 6% en los productos"],
@@ -28,22 +29,31 @@ function Ciudad({ ciudades, cargando, seleccionada, onSeleccionar, error }) {
   const [busqueda, setBusqueda] = useState(null);
   const [abierto, setAbierto] = useState(false);
   const [activo, setActivo] = useState(0);
+  const [limite, setLimite] = useState(BLOQUE_CIUDADES);
   const contenedor = useRef(null);
   const texto = busqueda ?? seleccionada?.ciudad_departamento ?? "";
-  const resultados = ciudades.filter(ciudad => limpiarTexto(ciudad.ciudad_departamento).includes(limpiarTexto(busqueda ?? ""))).slice(0, 30);
+  const resultados = useMemo(() => buscarCiudades(ciudades, busqueda ?? ""), [ciudades, busqueda]);
 
   useEffect(() => {
     if (!abierto) return;
+    contenedor.current?.scrollIntoView({ block: "nearest" });
     const cerrar = evento => { if (!contenedor.current?.contains(evento.target)) setAbierto(false); };
     document.addEventListener("pointerdown", cerrar);
     return () => document.removeEventListener("pointerdown", cerrar);
   }, [abierto]);
+
+  useEffect(() => {
+    if (abierto && activo > 0) {
+      document.getElementById(`compra-ciudad-opcion-${activo}`)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activo, abierto]);
 
   function elegir(ciudad) {
     onSeleccionar(ciudad);
     setBusqueda(null);
     setAbierto(false);
     setActivo(0);
+    setLimite(BLOQUE_CIUDADES);
     // El campo conserva su lugar y su foco; seleccionar no avanza de paso.
   }
 
@@ -56,8 +66,10 @@ function Ciudad({ ciudades, cargando, seleccionada, onSeleccionar, error }) {
           aria-invalid={Boolean(error)} aria-describedby="compra-ayuda-ciudad"
           placeholder="Ej. Villavicencio, Meta" value={texto}
           onFocus={() => setAbierto(true)}
+          onClick={() => setAbierto(true)}
           onChange={evento => {
             setBusqueda(evento.target.value); onSeleccionar(null); setAbierto(true); setActivo(0);
+            setLimite(BLOQUE_CIUDADES);
           }}
           onBlur={evento => { if (!contenedor.current?.contains(evento.relatedTarget)) setAbierto(false); }}
           onKeyDown={evento => {
@@ -65,7 +77,7 @@ function Ciudad({ ciudades, cargando, seleccionada, onSeleccionar, error }) {
               evento.preventDefault(); setAbierto(true);
               const siguiente = Math.max(0, Math.min(resultados.length - 1, activo + (evento.key === "ArrowDown" ? 1 : -1)));
               setActivo(siguiente);
-              document.getElementById(`compra-ciudad-opcion-${siguiente}`)?.scrollIntoView({ block: "nearest" });
+              if (siguiente >= limite) setLimite(limite + BLOQUE_CIUDADES);
             } else if (evento.key === "Enter") {
               evento.preventDefault(); if (abierto && resultados[activo]) elegir(resultados[activo]);
             } else if (evento.key === "Escape" && abierto) {
@@ -74,16 +86,21 @@ function Ciudad({ ciudades, cargando, seleccionada, onSeleccionar, error }) {
           }} />
       </Campo>
       {abierto && (
-        <div id="compra-ciudades" className="ra-compra__ciudades" role="listbox" aria-label="Ciudades disponibles">
+        <div key={busqueda ?? ""} id="compra-ciudades" className="ra-compra__ciudades" role="listbox" aria-label="Ciudades disponibles"
+          onScroll={({ currentTarget: lista }) => {
+            if (limite < resultados.length && lista.scrollTop + lista.clientHeight >= lista.scrollHeight - 80) {
+              setLimite(limite + BLOQUE_CIUDADES);
+            }
+          }}>
           {cargando ? <p role="status">Cargando ciudades…</p> : !resultados.length ? (
             <p>No encontramos esa ciudad. Prueba escribiendo solo el nombre.</p>
-          ) : resultados.map((ciudad, indice) => (
+          ) : resultados.slice(0, limite).map((ciudad, indice) => (
             <button type="button" role="option" id={`compra-ciudad-opcion-${indice}`} key={ciudad.ciudad_id}
               aria-selected={seleccionada?.ciudad_id === ciudad.ciudad_id}
               className={indice === activo ? "ra-compra__ciudad-activa" : ""}
               onMouseDown={evento => evento.preventDefault()} onClick={() => elegir(ciudad)}>
               {ciudad.ciudad_departamento}
-              <span>{seleccionada?.ciudad_id === ciudad.ciudad_id ? "✓" : "Elegir"}</span>
+              <span>{!tieneTarifa(ciudad) ? "Consultar flete" : seleccionada?.ciudad_id === ciudad.ciudad_id ? "✓" : "Elegir"}</span>
             </button>
           ))}
         </div>
@@ -98,7 +115,7 @@ export default function CarritoCompra({
   cliente, onCliente, ciudad, onCiudad, ciudades, cargandoCiudades, cargandoPerfil,
   modalidad, onModalidad, pago, onPago, soloTransferencia, errores, onErrores, enviando, enviado,
   onConfirmar, onCerrar, onVaciar, onAumentar, onDisminuir, onEliminar,
-  onWhatsapp, onPaso, onReintentarCiudades,
+  onWhatsapp, whatsappTienda, onPaso, onReintentarCiudades,
 }) {
   const [paso, setPaso] = useState(0);
   const [vaciar, setVaciar] = useState(false);
@@ -109,6 +126,8 @@ export default function CarritoCompra({
   const titulo = useRef(null);
   const envioEnCurso = useRef(false);
   const retiro = esPuntoVillavo && modalidad === "RECOGER";
+  const consultarFlete = !retiro && ciudad && !tieneTarifa(ciudad);
+  const enlaceFlete = consultarFlete ? enlaceConsultaFlete(whatsappTienda, ciudad) : "";
   const datos = { ...cliente, ciudad, modalidad, pago, esPuntoVillavo };
 
   useEffect(() => {
@@ -200,7 +219,7 @@ export default function CarritoCompra({
         onKeyDown={evento => {
           if (evento.key === "Escape") { evento.preventDefault(); cerrar(); }
           if (evento.key === "Tab") {
-            const elementos = [...panel.current.querySelectorAll('button:not(:disabled), input:not(:disabled), summary, [tabindex="0"]')].filter(elemento => elemento.getClientRects().length);
+            const elementos = [...panel.current.querySelectorAll('button:not(:disabled), input:not(:disabled), a[href], summary, [tabindex="0"]')].filter(elemento => elemento.getClientRects().length);
             const primero = elementos[0], ultimo = elementos.at(-1);
             if (evento.shiftKey && (document.activeElement === primero || document.activeElement === panel.current)) {
               evento.preventDefault(); ultimo?.focus();
@@ -278,7 +297,15 @@ export default function CarritoCompra({
                 {!retiro && <>
                   <Campo nombre="direccion" titulo="Dirección de entrega" ayuda="Incluye barrio, apartamento o casa, si aplica." error={errores.direccion}><input {...atributos("direccion")} name="street-address" type="text" autoComplete="shipping street-address" value={cliente.direccion} placeholder="Ej. Calle 15 # 20-30, barrio Centro" onChange={evento => cambiarCliente("direccion", evento.target.value)} /></Campo>
                   <Ciudad ciudades={ciudades} cargando={cargandoCiudades} seleccionada={ciudad} error={errores.ciudad} onSeleccionar={valor => { onCiudad(valor); onErrores({ ...errores, ciudad: "", envio: "" }); }} />
-                  {ciudad && <div className="ra-compra__envio"><span>Envío a {ciudad.ciudad_departamento}</span><strong>{envioGratis ? "Gratis" : costoEnvio === null ? "Por confirmar" : formatoPrecio(costoEnvio)}</strong>{ciudad.tiempo_estimado && <small>Entrega estimada: {ciudad.tiempo_estimado}</small>}</div>}
+                  {consultarFlete ? (
+                    <div className="ra-compra__nota" role="status">
+                      <strong>Flete por confirmar</strong>
+                      <div>Consulta el costo del envío y la contraentrega para {ciudad.ciudad_departamento}. Cuando tengamos la tarifa, podrás continuar con tu pedido.</div>
+                      <button type="button" className="ra-compra__enlace" disabled={cargandoCiudades} onClick={onReintentarCiudades}>
+                        {cargandoCiudades ? "Actualizando…" : "Actualizar tarifa"}
+                      </button>
+                    </div>
+                  ) : ciudad && <div className="ra-compra__envio" role="status"><span>Envío a {ciudad.ciudad_departamento}</span><strong>{envioGratis ? "Gratis" : formatoPrecio(costoEnvio)}</strong>{ciudad.tiempo_estimado && <small>Entrega estimada: {ciudad.tiempo_estimado}</small>}</div>}
                 </>}
                 {retiro && <p className="ra-compra__nota">Recoges en RA Accesorios Villavo. Acordaremos contigo el pago por WhatsApp.</p>}
                 {!cargandoCiudades && !ciudades.length && !retiro && <div role="alert" className="ra-compra__error">No pudimos cargar las ciudades. <button type="button" className="ra-compra__enlace" onClick={onReintentarCiudades}>Volver a intentar</button></div>}
@@ -324,9 +351,12 @@ export default function CarritoCompra({
             {paso === 2 && <div className="ra-compra__subtotal"><span>Total a pagar</span><strong aria-live="polite">{formatoPrecio(totalPedido)}</strong></div>}
             <div className="ra-compra__botones">
               <button type="button" className="ra-compra__secundario" disabled={enviando} onClick={() => paso === 0 ? cerrar() : irA(paso - 1)}>{paso === 0 ? "Seguir comprando" : "Volver"}</button>
-              <button type="button" className="ra-compra__principal" disabled={enviando || Boolean(operacion)} onClick={!esTiendaRA ? onWhatsapp : paso < 2 ? continuar : confirmar}>
+              {paso === 1 && consultarFlete ? (
+                enlaceFlete ? <a className="ra-compra__principal" href={enlaceFlete} target="_blank" rel="noopener noreferrer">Consultar flete por WhatsApp</a>
+                  : <button type="button" className="ra-compra__principal" disabled>Flete por confirmar</button>
+              ) : <button type="button" className="ra-compra__principal" disabled={enviando || Boolean(operacion) || (paso === 1 && !retiro && cargandoCiudades)} onClick={!esTiendaRA ? onWhatsapp : paso < 2 ? continuar : confirmar}>
                 {enviando ? "Enviando pedido…" : !esTiendaRA ? "Pedir por WhatsApp" : paso === 0 ? "Continuar con mis datos" : paso === 1 ? "Revisar mi pedido" : "Confirmar pedido"}
-              </button>
+              </button>}
             </div>
             {paso === 2 && <span className="ra-compra__pie-ayuda">{enviando ? "Estamos recibiendo tu pedido. Espera un momento." : "Confirmas el pedido. El pago se coordina después."}</span>}
           </>}

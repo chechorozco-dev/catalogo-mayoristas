@@ -1,4 +1,5 @@
 import { consultarDisponibilidadCarrito } from "../../../lib/catalogo/consultar-carrito.mjs";
+import { tieneTarifa } from "../../../lib/catalogo/ciudades.mjs";
 import { permiteContraentrega } from "../../../lib/catalogo/checkout.mjs";
 import { esMayoristaPrincipal } from "../../../lib/catalogo/reservas-solo-ra.mjs";
 import {pedidoDirectoHabilitado,registrarPedidoDirecto,directRequestKey,buscarPedidoDirecto} from '../../../lib/integraciones/pedidosDirectos.mjs';
@@ -16,6 +17,25 @@ function carritoActualizado(retirados) {
   return Response.json({ ok: false, codigo: "CARRITO_ACTUALIZADO", retirados }, {
     status: 409, headers: { "Cache-Control": "no-store" },
   });
+}
+
+// En la compra directa, ra_web_order_enqueue valida la ciudad en la misma
+// transacción. Los flujos sin esa transacción deben comprobarla antes de guardar.
+async function consultarTarifa(ciudadId) {
+  const respuesta = await fetch(
+    process.env.NEXT_PUBLIC_SUPABASE_URL +
+      "/rest/v1/ciudades_envio?select=ciudad_id,ciudad_departamento,tiempo_estimado,costo_envio,activa" +
+      "&ciudad_id=eq." + encodeURIComponent(ciudadId) + "&limit=1",
+    { headers: { apikey: process.env.SUPABASE_SECRET_KEY,
+      Authorization: "Bearer " + process.env.SUPABASE_SECRET_KEY },
+      cache: "no-store" }
+  );
+  if (!respuesta.ok) throw new Error("SHIPPING_UNAVAILABLE");
+  const ciudad = (await respuesta.json())?.[0];
+  if (!tieneTarifa(ciudad) || Number(ciudad.costo_envio) > 500000) {
+    throw new Error("INVALID_SHIPPING_CITY");
+  }
+  return ciudad;
 }
 
 async function procesarPOST(request) {
@@ -89,24 +109,8 @@ async function procesarPOST(request) {
             error: "Para envío debes proporcionar una ciudad de la lista y una dirección de entrega.",
           }, { status: 400 });
         }
-        // Tarifa desde Supabase y no desde el navegador: impide omitir el flete.
-        const resCiudad = await fetch(
-          process.env.NEXT_PUBLIC_SUPABASE_URL +
-            "/rest/v1/ciudades_envio?select=ciudad_id,ciudad_departamento,tiempo_estimado,costo_envio" +
-            "&ciudad_id=eq." + encodeURIComponent(ciudadId) + "&limit=1",
-          { headers: { apikey: process.env.SUPABASE_SECRET_KEY,
-            Authorization: "Bearer " + process.env.SUPABASE_SECRET_KEY },
-            cache: "no-store" }
-        );
-        if (!resCiudad.ok) {
-          return Response.json({ok:false,error:"No pudimos consultar el costo del envío. Inténtalo nuevamente."}, {status:503});
-        }
-        ciudadVerificada = (await resCiudad.json())?.[0];
-        tarifaEnvio = Number(ciudadVerificada?.costo_envio);
-        if (!ciudadVerificada || !Number.isSafeInteger(tarifaEnvio) ||
-            tarifaEnvio < 0 || tarifaEnvio > 500000) {
-          return Response.json({ok:false,error:"Selecciona una ciudad que tenga una tarifa de envío válida."}, {status:400});
-        }
+        ciudadVerificada = await consultarTarifa(ciudadId);
+        tarifaEnvio = Number(ciudadVerificada.costo_envio);
       }
 
       const totales = calcularTotalesVillavo(pedido?.productos, modalidad, tarifaEnvio);
@@ -223,6 +227,11 @@ async function procesarPOST(request) {
       return Response.json({ ok: false,
         error: "No se pudo confirmar la disponibilidad de este pedido. Inténtalo más tarde." },
         { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+    if (!directo && esPrincipal) {
+      const ciudadId = String(pedido?.cliente?.ciudad_id || "").trim();
+      if (!ciudadId || ciudadId.length > 150) throw new Error("INVALID_SHIPPING_CITY");
+      await consultarTarifa(ciudadId);
     }
     // ========================================
     // 3. CREAR NÚMERO ÚNICO DEL PEDIDO
@@ -371,6 +380,12 @@ async function procesarPOST(request) {
         pedidoCreado.numero_pedido,
     });
   } catch (error) {
+    if (error.message === "INVALID_SHIPPING_CITY") {
+      return Response.json({ ok: false, error: "Vuelve a los datos de entrega y consulta el flete por WhatsApp. La tarifa de esta ciudad está pendiente." }, { status: 400 });
+    }
+    if (error.message === "SHIPPING_UNAVAILABLE") {
+      return Response.json({ ok: false, error: "No pudimos consultar el costo del envío. Inténtalo nuevamente." }, { status: 503 });
+    }
     if(['CART_CLOSED','CART_MOVED'].includes(error.message))return Response.json({ok:false,error:error.message==='CART_CLOSED'?'Este carrito ya tiene un pedido. Escríbenos para consultarlo.':'Este carrito se retomó en otro dispositivo. Abre el enlace para continuar.'},{status:409});
     console.error(
       "Error enviando pedido:",

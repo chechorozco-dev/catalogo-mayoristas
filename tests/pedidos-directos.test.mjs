@@ -91,3 +91,25 @@ test('una reserva que vence durante el checkout se retira antes de notificar o c
   assert.deepEqual(await respuesta.json(), { ok: false, codigo: 'CARRITO_ACTUALIZADO', retirados });
   assert.deepEqual(escrituras, ['ra_web_order_enqueue_cart']);
 });
+
+test("si se deshabilitó el destino después de seleccionarlo se pide revisar el flete", async t => {
+  t.mock.property(process, "env", { ...process.env, NEXT_PUBLIC_SUPABASE_URL: "https://catalogo.test", SUPABASE_SECRET_KEY: "prueba" });
+  const filas = {
+    tiendas: [shop],
+    ra_web_order_control: [{ mode: "direct", tienda_id: shop.id, negocio_id: shop.negocio_id }],
+    ra_web_orders: [], tienda_productos: [], productos: [{ id: 1, activo: true, referencia: "RA1" }],
+  };
+  const escrituras = [];
+  t.mock.method(globalThis, "fetch", async (url, opciones) => {
+    const ruta = new URL(url).pathname.split("/").pop();
+    if (opciones.method === "POST") {
+      escrituras.push(ruta);
+      return Response.json({ message: "INVALID_SHIPPING_CITY" }, { status: 400 });
+    }
+    return Response.json(filas[ruta], { headers: { "content-range": filas[ruta].length ? "0-0/1" : "*/0" } });
+  });
+  const respuesta = await POST({ json: async () => order() });
+  assert.equal(respuesta.status, 400);
+  assert.match((await respuesta.json()).error, /flete por WhatsApp/);
+  assert.deepEqual(escrituras, ["ra_web_order_enqueue_cart"]);
+});

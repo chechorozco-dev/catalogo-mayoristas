@@ -371,6 +371,7 @@ const seguimientoPendiente = useRef(Promise.resolve());
 const [ciudadesEnvio, setCiudadesEnvio] = useState([]);
 const [ciudadSeleccionada, setCiudadSeleccionada] =
   useState(null);
+const ciudadEditada = useRef(false);
 
 const [cargandoCiudades, setCargandoCiudades] =
   useState(false);
@@ -431,7 +432,7 @@ useEffect(()=>{
 
 // La lista de ciudades puede llegar después de la ficha del cliente.
 useEffect(()=>{
- if((!formularioCompraAbierto&&!carritoAbierto)||!perfilAutorizado?.ciudad_id||!ciudadesEnvio.length)
+ if(ciudadEditada.current||(!formularioCompraAbierto&&!carritoAbierto)||!perfilAutorizado?.ciudad_id||!ciudadesEnvio.length)
    return;
  const matched=ciudadesEnvio.find(city=>city.ciudad_id===perfilAutorizado.ciudad_id);
  if(matched)setCiudadSeleccionada(current=>current||matched);
@@ -523,6 +524,7 @@ const colorTextoPrincipal =
 // ========================================
 
 useEffect(() => {
+  const control = new AbortController();
   async function cargarCiudadesEnvio() {
     try {
       setCargandoCiudades(true);
@@ -531,6 +533,7 @@ useEffect(() => {
         "/api/ciudades-envio",
         {
           cache: "no-store",
+          signal: control.signal,
         }
       );
 
@@ -543,12 +546,15 @@ useEffect(() => {
         );
       }
 
-      setCiudadesEnvio(
-        Array.isArray(datos?.ciudades)
-          ? datos.ciudades
-          : []
-      );
+      if (control.signal.aborted) return;
+      const lista = Array.isArray(datos?.ciudades) ? datos.ciudades : [];
+      setCiudadesEnvio(lista);
+      // Al volver de WhatsApp, actualizar la tarifa sin perder los demás datos.
+      setCiudadSeleccionada(actual => actual
+        ? lista.find(c => c.ciudad_id === actual.ciudad_id) ?? null
+        : null);
     } catch (error) {
+      if (control.signal.aborted) return;
       console.error(
         "Error cargando ciudades:",
         error
@@ -556,11 +562,12 @@ useEffect(() => {
 
       setCiudadesEnvio([]);
     } finally {
-      setCargandoCiudades(false);
+      if (!control.signal.aborted) setCargandoCiudades(false);
     }
   }
 
   cargarCiudadesEnvio();
+  return () => control.abort();
 }, [intentoCiudades]);
 
   // ========================================
@@ -2828,7 +2835,11 @@ try {
     onCliente={(campo, valor) => ({ nombre: setNombreCliente, telefono: setTelefonoCliente,
       cedula: setCedulaCliente, correo: setCorreoCliente, direccion: setDireccionCliente
     })[campo]?.(valor)}
-    ciudad={ciudadSeleccionada} onCiudad={setCiudadSeleccionada}
+    whatsappTienda={whatsapp}
+    ciudad={ciudadSeleccionada} onCiudad={valor => {
+      ciudadEditada.current = true;
+      setCiudadSeleccionada(valor);
+    }}
     ciudades={ciudadesEnvio} cargandoCiudades={cargandoCiudades}
     onReintentarCiudades={() => setIntentoCiudades(actual => actual + 1)}
     cargandoPerfil={cargandoPerfilAutorizado}
