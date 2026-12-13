@@ -54,7 +54,10 @@ function stubFetch(permitirPedido = false) {
       return Response.json([{ activo: true, version: 1 }]);
     }
     if (direccion.includes("/rest/v1/ciudades_envio?")) {
-      return Response.json([{ciudad_id:"VILLAVICENCIO\\META\\COL",ciudad_departamento:"VILLAVICENCIO, META",costo_envio:"15000.00",tiempo_estimado:"DE 1 A 2 DÍAS"}]);
+      const ciudadId = new URL(direccion).searchParams.get("ciudad_id");
+      if (ciudadId === "eq.PENDIENTE") return Response.json([{ activa: true, costo_envio: null }]);
+      if (ciudadId === "eq.INACTIVA") return Response.json([{ activa: false, costo_envio: 10000 }]);
+      return Response.json([{activa:true,ciudad_id:"VILLAVICENCIO\\META\\COL",ciudad_departamento:"VILLAVICENCIO, META",costo_envio:"15000.00",tiempo_estimado:"DE 1 A 2 DÍAS"}]);
     }
     if (direccion.includes("/rest/v1/tienda_productos?")) return Response.json([]);
     if (direccion.includes("/rest/v1/productos?")) {
@@ -171,4 +174,15 @@ test("el servidor exige el estado POR_ACORDAR para pedidos Villavo", async () =>
   const { respuesta, fake } = await ejecutarConFetchFalso("", false, "RECOGER");
   assert.equal(respuesta.status, 400);
   assert.equal(fake.llamadas.filter((x) => x.metodo === "POST").length, 0);
+});
+
+test("una tarifa pendiente o inactiva nunca se convierte en envío gratis", async () => {
+  for (const ciudad_id of ["PENDIENTE", "INACTIVA"]) {
+    const { respuesta, fake } = await ejecutarConFetchFalso("POR_ACORDAR", true, "ENVIO", {
+      cliente: { nombre: "Prueba", direccion: "Calle de prueba", ciudad_id },
+    });
+    assert.equal(respuesta.status, 400);
+    assert.match((await respuesta.json()).error, /flete por WhatsApp/);
+    assert.ok(!fake.llamadas.some(x => x.metodo === "POST"));
+  }
 });

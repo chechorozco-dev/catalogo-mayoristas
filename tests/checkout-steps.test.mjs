@@ -4,7 +4,7 @@ import { pasoConErrores, validarDatosCompra } from "../lib/catalogo/checkout.mjs
 
 const comprador = {
   nombre: "María Rodríguez", telefono: "3101234567", direccion: "Calle 15 # 20-30",
-  correo: "", ciudad: { ciudad_id: "VILLAVICENCIO", costo_envio: 7500 },
+  correo: "", ciudad: { ciudad_id: "VILLAVICENCIO", activa: true, costo_envio: 7500 },
   esPuntoVillavo: false, modalidad: "", pago: "CONTRA_ENTREGA",
 };
 
@@ -60,4 +60,17 @@ test("envío Villavo requiere ubicación y contacto, sin obligar un medio de pag
   assert.ok(validarDatosCompra({ ...envio, ciudad: null }).ciudad);
   assert.ok(validarDatosCompra({ ...envio, direccion: "" }).direccion);
   assert.ok(validarDatosCompra({ ...envio, modalidad: "" }).modalidad);
+});
+
+test("un destino sin tarifa habilitada bloquea los dos pasos, pero permite recoger en el local", () => {
+  for (const datos of [
+    { activa: false, costo_envio: 15000 }, { activa: true, costo_envio: null },
+    { activa: true, costo_envio: "" }, { activa: true, costo_envio: -1 },
+  ]) {
+    const compra = { ...comprador, ciudad: { ciudad_id: "PRUEBA", ...datos } };
+    for (const incluirPago of [false, true]) {
+      assert.match(validarDatosCompra(compra, { incluirPago }).ciudad, /WhatsApp/);
+    }
+    assert.deepEqual(validarDatosCompra({ ...compra, esPuntoVillavo: true, modalidad: "RECOGER" }), {});
+  }
 });
