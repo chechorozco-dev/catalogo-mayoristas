@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { buscarCiudades, enlaceConsultaFlete } from "../lib/catalogo/ciudades.mjs";
+import { buscarCiudades, enlaceConsultaFlete, tieneTarifa } from "../lib/catalogo/ciudades.mjs";
+import { formatoPrecio } from "../lib/catalogo/formatos.mjs";
 
 registerHooks({
   resolve(specifier, context, next) {
@@ -69,6 +70,30 @@ test("si falla una página intermedia no devuelve un catálogo parcial", async t
   assert.equal(consulta.mock.callCount(), 2);
   assert.ok(respuesta.status >= 500);
   assert.equal((await respuesta.json()).ciudades, undefined);
+});
+
+test("el lote de Skydropx conserva las tarifas exactas en la API, la selección y el total", async t => {
+  simularSupabase(t);
+  const destino = filas[1];
+  const inicial = { ...destino };
+  try {
+    Object.assign(destino, { costo_envio: 10295.92, validar_recaudo_web: true });
+    const { ciudades } = await (await GET()).json();
+    assert.equal(ciudades[0].costo_envio, 10295.92);
+    assert.equal(enlaceConsultaFlete("3000000000", ciudades[0]), "");
+    assert.equal(tieneTarifa({ ...destino, costo_envio: "37031.20" }), true);
+    for (const costo_envio of [0, -1, null, "", " ", "15e3", NaN, Infinity, 1.005, 500000.01]) {
+      assert.equal(tieneTarifa({ ...destino, costo_envio }), false);
+    }
+    assert.equal(tieneTarifa({ ...destino, activa: false }), false);
+    assert.equal(tieneTarifa({ ...yopal, costo_envio: 0 }), true);
+    assert.match(formatoPrecio(10295.92, "COP", true), /10\.295,92$/);
+    assert.match(formatoPrecio(137031.2, "COP", true), /137\.031,20$/);
+    assert.match(formatoPrecio(15000, "COP", true), /15\.000$/);
+  } finally {
+    delete destino.validar_recaudo_web;
+    Object.assign(destino, inicial);
+  }
 });
 
 test("primero el municipio exacto, con y sin signos o tildes, sin descartar coincidencias", () => {

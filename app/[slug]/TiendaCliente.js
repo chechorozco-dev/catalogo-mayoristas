@@ -1056,10 +1056,9 @@ const costoEnvioFinal =
       : costoEnvioNormal;
 
 // Total final
-const totalPedido =
-  totalCarrito -
-  descuentoTransferencia +
-  (costoEnvioFinal || 0);
+const totalPedido = Number((
+  totalCarrito - descuentoTransferencia + (costoEnvioFinal || 0)
+).toFixed(2));
   // ========================================
   // FOTOS TARJETAS
   // ========================================
@@ -2835,7 +2834,7 @@ try {
     carrito={carrito} cantidadTotal={cantidadTotal} totalCarrito={totalCarrito}
     totalPedido={totalPedido} costoEnvio={costoEnvioFinal}
     descuento={descuentoTransferencia} envioGratis={tieneEnvioGratis}
-    formatoPrecio={formatoPrecio} esTiendaRA={esTiendaRA}
+    formatoPrecio={valor => formatoPrecioMoneda(valor, moneda, esTiendaRA)} esTiendaRA={esTiendaRA}
     esPuntoVillavo={esPuntoVillavo} esMayoristaPrincipal={esMayoristaPrincipal}
     nombreTienda={nombreTienda}
     cliente={{ nombre: nombreCliente, telefono: telefonoCliente, cedula: cedulaCliente,

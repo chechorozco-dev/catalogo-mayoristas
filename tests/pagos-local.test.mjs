@@ -44,6 +44,14 @@ test("retiro sin envío ni descuento del 6 por ciento", () => {
   assert.equal(totalesRetiroLocal([{precio_unitario:100,cantidad:0}]),null);
 });
 
+test("Villavo respeta los centavos del envío sin alterar el umbral del beneficio", () => {
+  const calcular = (tarifa) => calcularTotalesVillavo([{ precio_unitario: 410000, cantidad: 1 }], "ENVIO", tarifa);
+  assert.equal(calcular(37031.2).total_pedido, 447031.2);
+  assert.equal(calcular(10295.92).costo_envio_original, 10295.92);
+  assert.equal(calcular(10295.92).costo_envio_final, 0);
+  assert.equal(calcular(15000.003), null);
+});
+
 test("envío calcula tarifa sin descuento y aplica las reglas existentes de flete", () => {
   const productos=[{precio_unitario:12000,cantidad:2}];
   const envio=calcularTotalesVillavo(productos,"ENVIO",15000);
