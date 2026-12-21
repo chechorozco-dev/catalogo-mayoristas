@@ -1034,14 +1034,15 @@ created_at:
       const groups = await readGroups("ra_web_variant_groups?select=id,name,option_type,cover_product_id&business_id=eq."+negocio+"&published=eq.true&order=id");
       const allMembers=[];
       for (const ids of dividirEnBloques(groups.map(g=>g.id),40)) {
-        const rows=await readGroups("ra_web_variant_group_members?select=group_id,product_id,label,position,product:ra_productos_principal(fuente_catalogo_id,negocio_id)&business_id=eq."+negocio+"&group_id=in.("+ids.join(",")+")&order=group_id,position");
+        const rows=await readGroups("ra_web_variant_group_members?select=group_id,product_id,label,position,product:ra_productos_principal(fuente_catalogo_id,negocio_id,referencia,activo_administrativo,tiene_variantes)&business_id=eq."+negocio+"&group_id=in.("+ids.join(",")+")&order=group_id,position");
         allMembers.push(...rows);
       }
       gruposVariantes=groups.map(g=>{
-        const members=allMembers.filter(m=>m.group_id===g.id && m.product?.negocio_id===tienda.negocio_id && m.product?.fuente_catalogo_id!=null);
+        const members=allMembers.filter(m=>m.group_id===g.id);
+        if(members.some(m=>m.product?.negocio_id!==tienda.negocio_id || m.product?.fuente_catalogo_id==null || m.product?.activo_administrativo!==true || m.product?.tiene_variantes===true)) return null;
         return {id:g.id,name:g.name,optionType:g.option_type,coverWebProductId:members.find(m=>m.product_id===g.cover_product_id)?.product?.fuente_catalogo_id,
-          members:members.map(m=>({webProductId:m.product.fuente_catalogo_id,label:m.label}))};
-      }).filter(g=>g.members.length>=2);
+          members:members.map(m=>({webProductId:m.product.fuente_catalogo_id,reference:m.product.referencia,label:m.label}))};
+      }).filter(g=>g && g.members.length>=2);
     } catch (e) {
       console.error("Agrupaciones comerciales no disponibles; se conserva el catálogo individual.");
     }
