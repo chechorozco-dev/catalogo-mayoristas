@@ -6,6 +6,7 @@ import "./villavo-catalogo.css";
 import { esRaAccesoriosVillavo } from "../../lib/catalogo/pagos-local.mjs";
 import { precioVentaTienda } from "../../lib/catalogo/monedas.mjs";
 import { fetchSupabasePaginado, dividirEnBloques } from "../../lib/supabasePagination";
+import { limitarGruposAProductos } from "../../lib/catalogo/grupos-variantes.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -1017,6 +1018,39 @@ created_at:
   // 10. CARGAR ANUNCIOS DE ESTA TIENDA
   // =========================================
 
+  // Optional presentation metadata only; regular catalog remains available on errors.
+  let gruposVariantes = [];
+  if (esMayoristaPrincipal && process.env.RA_WEB_VARIANT_GROUPS_ENABLED === "1") {
+    try {
+      const negocio = encodeURIComponent(tienda.negocio_id);
+      const signal = AbortSignal.timeout(8000);
+      const readGroups = async (query) => {
+        const res = await fetchSupabasePaginado(supabaseUrl + "/rest/v1/" + query, {
+          headers: {apikey:supabaseSecretKey,"Content-Type":"application/json"}, cache:"no-store", signal
+        });
+        if (!res.ok) throw new Error("Grupos no disponibles");
+        const rows=await res.json();
+        if(!Array.isArray(rows)) throw new Error("Respuesta inválida");
+        return rows;
+      };
+      const groups = await readGroups("ra_web_variant_groups?select=id,name,option_type,cover_product_id&business_id=eq."+negocio+"&published=eq.true&order=id");
+      const allMembers=[];
+      for (const ids of dividirEnBloques(groups.map(g=>g.id),40)) {
+        const rows=await readGroups("ra_web_variant_group_members?select=group_id,product_id,label,position,product:ra_productos_principal(fuente_catalogo_id,negocio_id,referencia,activo_administrativo,tiene_variantes)&business_id=eq."+negocio+"&group_id=in.("+ids.join(",")+")&order=group_id,position");
+        allMembers.push(...rows);
+      }
+      gruposVariantes=groups.map(g=>{
+        const members=allMembers.filter(m=>m.group_id===g.id);
+        if(members.some(m=>m.product?.negocio_id!==tienda.negocio_id || m.product?.fuente_catalogo_id==null || m.product?.activo_administrativo!==true || m.product?.tiene_variantes===true)) return null;
+        return {id:g.id,name:g.name,optionType:g.option_type,coverWebProductId:members.find(m=>m.product_id===g.cover_product_id)?.product?.fuente_catalogo_id,
+          members:members.map(m=>({webProductId:m.product.fuente_catalogo_id,reference:m.product.referencia,label:m.label}))};
+      }).filter(g=>g && g.members.length>=2);
+      gruposVariantes = limitarGruposAProductos(gruposVariantes, productos);
+    } catch (e) {
+      console.error("Agrupaciones comerciales no disponibles; se conserva el catálogo individual.");
+    }
+  }
+
   let anuncios = [];
 
   try {
@@ -1217,6 +1251,7 @@ created_at:
                 productos={
           productos
         }
+        gruposVariantes={gruposVariantes}
         idsSoloRaDisponibles={idsSoloRaDisponibles}
 
         anuncios={

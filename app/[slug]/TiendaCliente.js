@@ -15,6 +15,7 @@ import { cantidadPorProducto, quitarReservasVencidas } from "../../lib/catalogo/
 import { actualizarPreciosCarrito, confirmarCarritoVigente, identidadItemCarrito, quitarProductosRetirados } from "../../lib/catalogo/carrito-disponibilidad.mjs";
 import { permiteContraentrega, validarDatosCompra } from "../../lib/catalogo/checkout.mjs";
 import { fotosProducto } from "../../lib/catalogo/pdf-layout.mjs";
+import {agruparProductosWeb,seleccionarProductoAgrupado,actualizarProductoAgrupado} from "../../lib/catalogo/grupos-variantes.mjs";
 
 const CATEGORIAS_PRINCIPALES = [
   "Todos",
@@ -58,6 +59,7 @@ export default function TiendaCliente({
   facebook = "",
   tiktok = "",
   productos = [],
+  gruposVariantes = [],
   anuncios = [],
   idsSoloRaDisponibles = [],
 }) {
@@ -486,7 +488,11 @@ useEffect(() => {
   }
 }, [tiendaId]);
 
-  const [productoModal, setProductoModal] = useState(null);
+  const [productoAbierto, setProductoModal] = useState(null);
+  const productoModal = useMemo(
+    () => actualizarProductoAgrupado(productoAbierto, productosPermitidos, gruposVariantes),
+    [productoAbierto, productosPermitidos, gruposVariantes]
+  );
 
   useEffect(() => {
     if (esMayoristaPrincipal && productoModal?.solo_ra &&
@@ -509,6 +515,13 @@ useEffect(() => {
   }, [productosPermitidos, tiendaId]);
   const [varianteSeleccionadaId, setVarianteSeleccionadaId] =
     useState(null);
+  useEffect(() => {
+    if (productoAbierto?.grupo_comercial &&
+        (!productoModal || !seleccionarProductoAgrupado(productoModal, varianteSeleccionadaId))) {
+      setProductoModal(null);
+      setVarianteSeleccionadaId(null);
+    }
+  }, [productoAbierto, productoModal, varianteSeleccionadaId]);
   const [indiceFoto, setIndiceFoto] = useState(0);
 
   const [productoConfirmado, setProductoConfirmado] = useState(null);
@@ -855,6 +868,8 @@ ciudad:
     });
   }
 
+  // Group only the products already permitted by the filters; keep raw SKU list for cart recovery.
+  lista = agruparProductosWeb(lista, gruposVariantes);
   // BUSCADOR
 
   const textoBusqueda = limpiarTexto(busqueda);
@@ -866,7 +881,7 @@ ciudad:
           (variante) =>
             `${variante.nombre_variante || ""} ${
               variante.referencia || ""
-            }`
+            } ${variante.producto_original?.nombre || ""}`
         )
         .join(" ");
 
@@ -883,6 +898,7 @@ ciudad:
   return lista;
 }, [
   productosPermitidos,
+  gruposVariantes,
   categoriaActiva,
   lineaActiva,
   busqueda,
@@ -1114,6 +1130,7 @@ const totalPedido = Number((
   }
 
   function obtenerProductoSeleccionado(producto) {
+    if(producto?.grupo_comercial) return seleccionarProductoAgrupado(producto,varianteSeleccionadaId);
     if (
       !producto?.tiene_variantes ||
       !Array.isArray(producto.variantes) ||
@@ -1333,6 +1350,7 @@ const totalPedido = Number((
       producto.variante_id
         ? producto
         : obtenerProductoSeleccionado(producto);
+    if (!productoFinal) return false;
 
     const clave = claveCarrito(productoFinal);
     const actual = carrito.find((item) => item.clave_carrito === clave);
@@ -1371,6 +1389,7 @@ if (
     } else {
       animarBolsa();
     }
+    return true;
   }
 
   // ========================================
@@ -2645,14 +2664,14 @@ try {
               </div>
 
               {esMayoristaPrincipal && (
-                <AvisoDisponibilidad cantidad={productoModal.cantidad_disponible} conReserva={productoModal.solo_ra} />
+                <AvisoDisponibilidad cantidad={productoSeleccionado.cantidad_disponible} conReserva={productoSeleccionado.solo_ra} />
               )}
 
               <div className="acciones-producto-modal">
-                <button type="button" onClick={() => alternarFavorito(productoModal.id)}>
-                  {favoritosIds.has(String(productoModal.id)) ? "♥ Guardado" : "♡ Guardar"}
+                <button type="button" onClick={() => alternarFavorito(productoSeleccionado.id)}>
+                  {favoritosIds.has(String(productoSeleccionado.id)) ? "♥ Guardado" : "♡ Guardar"}
                 </button>
-                <button type="button" onClick={() => compartirProducto(productoModal)}>
+                <button type="button" onClick={() => compartirProducto(productoSeleccionado)}>
                   ↗ Compartir por WhatsApp
                 </button>
               </div>
@@ -2667,7 +2686,7 @@ try {
                   0 && (
                   <div className="variantes-contenedor">
                     <div className="variantes-titulo">
-                      Elige una opción
+                      {productoModal.grupo_tipo ? "Elige "+productoModal.grupo_tipo.toLowerCase() : "Elige una opción"}
                     </div>
 
                     <div className="variantes-grid">
@@ -2721,15 +2740,14 @@ try {
                   </div>
                 )}
 
-              {productoModal.descripcion && (
-                <p>{productoModal.descripcion}</p>
+              {productoSeleccionado.descripcion && (
+                <p>{productoSeleccionado.descripcion}</p>
               )}
 
             <button
   className="agregar-modal"
-  onClick={() => {
-    agregarAlCarrito(productoSeleccionado);
-    setProductoModal(null);
+  onClick={async () => {
+    if (await agregarAlCarrito(productoSeleccionado)) setProductoModal(null);
   }}
 >
   Agregar al carrito
