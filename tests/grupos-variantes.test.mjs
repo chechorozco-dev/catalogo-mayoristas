@@ -30,3 +30,9 @@ test("disabled flag or absent groups preserves list",()=>{
  assert.equal(agruparProductosWeb(list,[]),list);
  assert.equal(seleccionarProductoAgrupado(list[0],1),null);
 });
+
+test("a reassigned web identifier cannot expose a different reference",()=>{
+ const a=p(1,2000,5),b=p(2,3000,8);
+ const changed={...group,members:[{webProductId:1,reference:"RA999",label:"Dorado"},{webProductId:2,reference:"RA2",label:"Plateado"}]};
+ assert.deepEqual(agruparProductosWeb([a,b],[changed]),[a,b]);
+});
