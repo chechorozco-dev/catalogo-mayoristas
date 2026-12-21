@@ -15,6 +15,7 @@ import { cantidadPorProducto, quitarReservasVencidas } from "../../lib/catalogo/
 import { actualizarPreciosCarrito, confirmarCarritoVigente, identidadItemCarrito, quitarProductosRetirados } from "../../lib/catalogo/carrito-disponibilidad.mjs";
 import { permiteContraentrega, validarDatosCompra } from "../../lib/catalogo/checkout.mjs";
 import { fotosProducto } from "../../lib/catalogo/pdf-layout.mjs";
+import {agruparProductosWeb,seleccionarProductoAgrupado} from "../../lib/catalogo/grupos-variantes.mjs";
 
 const CATEGORIAS_PRINCIPALES = [
   "Todos",
@@ -58,6 +59,7 @@ export default function TiendaCliente({
   facebook = "",
   tiktok = "",
   productos = [],
+  gruposVariantes = [],
   anuncios = [],
   idsSoloRaDisponibles = [],
 }) {
@@ -855,6 +857,8 @@ ciudad:
     });
   }
 
+  // Group only the products already permitted by the filters; keep raw SKU list for cart recovery.
+  lista = agruparProductosWeb(lista, gruposVariantes);
   // BUSCADOR
 
   const textoBusqueda = limpiarTexto(busqueda);
@@ -883,6 +887,7 @@ ciudad:
   return lista;
 }, [
   productosPermitidos,
+  gruposVariantes,
   categoriaActiva,
   lineaActiva,
   busqueda,
@@ -1114,6 +1119,7 @@ const totalPedido = Number((
   }
 
   function obtenerProductoSeleccionado(producto) {
+    if(producto?.grupo_comercial) return seleccionarProductoAgrupado(producto,varianteSeleccionadaId);
     if (
       !producto?.tiene_variantes ||
       !Array.isArray(producto.variantes) ||
@@ -2645,7 +2651,7 @@ try {
               </div>
 
               {esMayoristaPrincipal && (
-                <AvisoDisponibilidad cantidad={productoModal.cantidad_disponible} conReserva={productoModal.solo_ra} />
+                <AvisoDisponibilidad cantidad={productoSeleccionado.cantidad_disponible} conReserva={productoSeleccionado.solo_ra} />
               )}
 
               <div className="acciones-producto-modal">
@@ -2667,7 +2673,7 @@ try {
                   0 && (
                   <div className="variantes-contenedor">
                     <div className="variantes-titulo">
-                      Elige una opción
+                      {productoModal.grupo_tipo ? "Elige "+productoModal.grupo_tipo.toLowerCase() : "Elige una opción"}
                     </div>
 
                     <div className="variantes-grid">
