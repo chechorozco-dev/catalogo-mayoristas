@@ -15,7 +15,7 @@ import { cantidadPorProducto, quitarReservasVencidas } from "../../lib/catalogo/
 import { actualizarPreciosCarrito, confirmarCarritoVigente, identidadItemCarrito, quitarProductosRetirados } from "../../lib/catalogo/carrito-disponibilidad.mjs";
 import { permiteContraentrega, validarDatosCompra } from "../../lib/catalogo/checkout.mjs";
 import { fotosProducto } from "../../lib/catalogo/pdf-layout.mjs";
-import {agruparProductosWeb,seleccionarProductoAgrupado} from "../../lib/catalogo/grupos-variantes.mjs";
+import {agruparProductosWeb,seleccionarProductoAgrupado,actualizarProductoAgrupado} from "../../lib/catalogo/grupos-variantes.mjs";
 
 const CATEGORIAS_PRINCIPALES = [
   "Todos",
@@ -488,7 +488,11 @@ useEffect(() => {
   }
 }, [tiendaId]);
 
-  const [productoModal, setProductoModal] = useState(null);
+  const [productoAbierto, setProductoModal] = useState(null);
+  const productoModal = useMemo(
+    () => actualizarProductoAgrupado(productoAbierto, productosPermitidos, gruposVariantes),
+    [productoAbierto, productosPermitidos, gruposVariantes]
+  );
 
   useEffect(() => {
     if (esMayoristaPrincipal && productoModal?.solo_ra &&
@@ -511,6 +515,13 @@ useEffect(() => {
   }, [productosPermitidos, tiendaId]);
   const [varianteSeleccionadaId, setVarianteSeleccionadaId] =
     useState(null);
+  useEffect(() => {
+    if (productoAbierto?.grupo_comercial &&
+        (!productoModal || !seleccionarProductoAgrupado(productoModal, varianteSeleccionadaId))) {
+      setProductoModal(null);
+      setVarianteSeleccionadaId(null);
+    }
+  }, [productoAbierto, productoModal, varianteSeleccionadaId]);
   const [indiceFoto, setIndiceFoto] = useState(0);
 
   const [productoConfirmado, setProductoConfirmado] = useState(null);
@@ -870,7 +881,7 @@ ciudad:
           (variante) =>
             `${variante.nombre_variante || ""} ${
               variante.referencia || ""
-            }`
+            } ${variante.producto_original?.nombre || ""}`
         )
         .join(" ");
 
@@ -1339,6 +1350,7 @@ const totalPedido = Number((
       producto.variante_id
         ? producto
         : obtenerProductoSeleccionado(producto);
+    if (!productoFinal) return false;
 
     const clave = claveCarrito(productoFinal);
     const actual = carrito.find((item) => item.clave_carrito === clave);
@@ -1377,6 +1389,7 @@ if (
     } else {
       animarBolsa();
     }
+    return true;
   }
 
   // ========================================
@@ -2655,10 +2668,10 @@ try {
               )}
 
               <div className="acciones-producto-modal">
-                <button type="button" onClick={() => alternarFavorito(productoModal.id)}>
-                  {favoritosIds.has(String(productoModal.id)) ? "♥ Guardado" : "♡ Guardar"}
+                <button type="button" onClick={() => alternarFavorito(productoSeleccionado.id)}>
+                  {favoritosIds.has(String(productoSeleccionado.id)) ? "♥ Guardado" : "♡ Guardar"}
                 </button>
-                <button type="button" onClick={() => compartirProducto(productoModal)}>
+                <button type="button" onClick={() => compartirProducto(productoSeleccionado)}>
                   ↗ Compartir por WhatsApp
                 </button>
               </div>
@@ -2727,15 +2740,14 @@ try {
                   </div>
                 )}
 
-              {productoModal.descripcion && (
-                <p>{productoModal.descripcion}</p>
+              {productoSeleccionado.descripcion && (
+                <p>{productoSeleccionado.descripcion}</p>
               )}
 
             <button
   className="agregar-modal"
-  onClick={() => {
-    agregarAlCarrito(productoSeleccionado);
-    setProductoModal(null);
+  onClick={async () => {
+    if (await agregarAlCarrito(productoSeleccionado)) setProductoModal(null);
   }}
 >
   Agregar al carrito
