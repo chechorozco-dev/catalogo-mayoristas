@@ -128,7 +128,7 @@ export default function CarritoCompra({
   const retiro = esPuntoVillavo && modalidad === "RECOGER";
   const consultarFlete = !retiro && ciudad && !tieneTarifa(ciudad);
   const enlaceFlete = consultarFlete ? enlaceConsultaFlete(whatsappTienda, ciudad) : "";
-  const datos = { ...cliente, ciudad, modalidad, pago, esPuntoVillavo };
+  const datos = { ...cliente, ciudad, modalidad, pago, esPuntoVillavo, esMayoristaPrincipal };
 
   useEffect(() => {
     const anterior = document.activeElement;
@@ -292,7 +292,11 @@ export default function CarritoCompra({
                 {esPuntoVillavo && <fieldset className="ra-compra__opciones"><legend>¿Cómo quieres recibirlo?</legend>{[["RECOGER", "Recoger en el local", "Sin costo de envío"], ["ENVIO", "Enviar a mi dirección", "El envío se calcula con tu ciudad"]].map(([valor, tituloOpcion, ayuda]) => <label key={valor} className={modalidad === valor ? "ra-compra__seleccionada" : ""}><input type="radio" id={valor === "RECOGER" ? "compra-modalidad" : undefined} name="modalidad" value={valor} checked={modalidad === valor} onChange={() => { onModalidad(valor); onErrores({}); }} /><span><strong>{tituloOpcion}</strong><small>{ayuda}</small></span></label>)}{errores.modalidad && <p className="ra-compra__error">{errores.modalidad}</p>}</fieldset>}
                 <Campo nombre="nombre" titulo="Nombre completo" error={errores.nombre}><input {...atributos("nombre")} name="name" type="text" autoComplete="shipping name" value={cliente.nombre} placeholder="Ej. María Rodríguez" onChange={evento => cambiarCliente("nombre", evento.target.value)} /></Campo>
                 <Campo nombre="telefono" titulo="WhatsApp" ayuda="Aquí te avisaremos cómo va tu pedido." error={errores.telefono}><input {...atributos("telefono")} name="tel" type="tel" inputMode="tel" autoComplete="shipping tel" value={cliente.telefono} placeholder="Ej. 3101234567" onChange={evento => cambiarCliente("telefono", evento.target.value.replace(/\D/g, ""))} /></Campo>
-                <Campo nombre="cedula" titulo="Cédula (opcional)"><input {...atributos("cedula")} name="documento" type="text" inputMode="numeric" autoComplete="off" value={cliente.cedula} placeholder="Número de cédula" onChange={evento => cambiarCliente("cedula", evento.target.value.replace(/\D/g, ""))} /></Campo>
+                <Campo nombre="cedula" titulo={esMayoristaPrincipal ? "Cédula (obligatoria)" : "Cédula (opcional)"} error={errores.cedula}>
+                  <input {...atributos("cedula")} name="documento" type="text" inputMode="numeric" autoComplete="off"
+                    required={esMayoristaPrincipal} value={cliente.cedula} placeholder="Número de cédula"
+                    onChange={evento => cambiarCliente("cedula", evento.target.value.replace(/\D/g, ""))} />
+                </Campo>
                 <Campo nombre="correo" titulo="Correo electrónico (opcional)" error={errores.correo}><input {...atributos("correo")} name="email" type="email" inputMode="email" autoComplete="shipping email" value={cliente.correo} placeholder="Ej. maria@gmail.com" onChange={evento => cambiarCliente("correo", evento.target.value)} /></Campo>
                 {!retiro && <>
                   <Campo nombre="direccion" titulo="Dirección de entrega" ayuda="Incluye barrio, apartamento o casa, si aplica." error={errores.direccion}><input {...atributos("direccion")} name="street-address" type="text" autoComplete="shipping street-address" value={cliente.direccion} placeholder="Ej. Calle 15 # 20-30, barrio Centro" onChange={evento => cambiarCliente("direccion", evento.target.value)} /></Campo>
