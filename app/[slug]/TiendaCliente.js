@@ -422,7 +422,8 @@ useEffect(()=>{
    const profile=result.profile;
    setPerfilAutorizado(profile);
    setNombreCliente(current=>current||profile.nombre||"");
-   setCedulaCliente(current=>current||profile.cedula||"");
+   const cedulaGuardada = String(profile.cedula || "");
+   setCedulaCliente(current => current || (esMayoristaPrincipal ? cedulaGuardada.replace(/[.\s]/g, "") : cedulaGuardada));
    setTelefonoCliente(current=>current||profile.telefono_llamadas||profile.whatsapp||"");
    setCorreoCliente(current=>current||profile.correo||"");
    setDireccionCliente(current=>current||profile.direccion||"");
@@ -430,7 +431,7 @@ useEffect(()=>{
   finally{if(active)setCargandoPerfilAutorizado(false);}
  })();
  return()=>{active=false;};
-},[formularioCompraAbierto,carritoAbierto,tiendaId,tipoTienda]);
+},[formularioCompraAbierto,carritoAbierto,tiendaId,tipoTienda,esMayoristaPrincipal]);
 
 // La lista de ciudades puede llegar después de la ficha del cliente.
 useEffect(()=>{
@@ -1429,6 +1430,7 @@ const telefonoNormalizado =
 
 const nuevosErrores = validarDatosCompra({
   nombre: nombreCliente, telefono: telefonoCliente, direccion: direccionCliente,
+  cedula: cedulaCliente, esMayoristaPrincipal,
   correo: retiroVillavo ? "" : correoCliente, ciudad: ciudadSeleccionada,
   modalidad: modalidadEntrega, pago: formaPago, esPuntoVillavo,
 });

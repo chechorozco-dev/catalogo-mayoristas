@@ -5,6 +5,7 @@ import { pasoConErrores, validarDatosCompra } from "../lib/catalogo/checkout.mjs
 const comprador = {
   nombre: "María Rodríguez", telefono: "3101234567", direccion: "Calle 15 # 20-30",
   correo: "", ciudad: { ciudad_id: "VILLAVICENCIO", activa: true, costo_envio: 7500 },
+  esMayoristaPrincipal: true, cedula: "0123456789",
   esPuntoVillavo: false, modalidad: "", pago: "CONTRA_ENTREGA",
 };
 
@@ -16,6 +17,17 @@ test("los datos del mayorista se completan antes de elegir pago", () => {
     assert.deepEqual(validarDatosCompra({ ...datos, pago }), {});
   }
   assert.ok(validarDatosCompra({ ...datos, pago: "EFECTIVO" }).pago);
+});
+
+test("el mayorista exige la cédula al avanzar y al confirmar", () => {
+  for (const incluirPago of [false, true]) {
+    for (const cedula of [undefined, null, "", "   ", "sin documento", "123a"]) {
+      const errores = validarDatosCompra({ ...comprador, cedula }, { incluirPago });
+      assert.match(errores.cedula, /cédula/);
+      assert.equal(pasoConErrores(errores), 1);
+    }
+    assert.deepEqual(validarDatosCompra(comprador, { incluirPago }), {});
+  }
 });
 
 test("WhatsApp acepta el número colombiano con o sin indicativo", () => {
@@ -48,14 +60,14 @@ test("nombre y dirección no admiten solo espacios; el correo sigue siendo opcio
 });
 
 test("retiro Villavo necesita contacto y modalidad, sin dirección, ciudad ni pago", () => {
-  const retiro = { ...comprador, esPuntoVillavo: true, modalidad: "RECOGER", pago: "", ciudad: null, direccion: "", correo: "dato antiguo inválido" };
+  const retiro = { ...comprador, esMayoristaPrincipal: false, cedula: "", esPuntoVillavo: true, modalidad: "RECOGER", pago: "", ciudad: null, direccion: "", correo: "dato antiguo inválido" };
   assert.deepEqual(validarDatosCompra(retiro), {});
   assert.ok(validarDatosCompra({ ...retiro, telefono: "" }).telefono);
   assert.ok(validarDatosCompra({ ...retiro, nombre: "" }).nombre);
 });
 
 test("envío Villavo requiere ubicación y contacto, sin obligar un medio de pago", () => {
-  const envio = { ...comprador, esPuntoVillavo: true, modalidad: "ENVIO", pago: "" };
+  const envio = { ...comprador, esMayoristaPrincipal: false, cedula: "", esPuntoVillavo: true, modalidad: "ENVIO", pago: "" };
   assert.deepEqual(validarDatosCompra(envio), {});
   assert.ok(validarDatosCompra({ ...envio, ciudad: null }).ciudad);
   assert.ok(validarDatosCompra({ ...envio, direccion: "" }).direccion);
@@ -71,6 +83,6 @@ test("un destino sin tarifa habilitada bloquea los dos pasos, pero permite recog
     for (const incluirPago of [false, true]) {
       assert.match(validarDatosCompra(compra, { incluirPago }).ciudad, /WhatsApp/);
     }
-    assert.deepEqual(validarDatosCompra({ ...compra, esPuntoVillavo: true, modalidad: "RECOGER" }), {});
+    assert.deepEqual(validarDatosCompra({ ...compra, esMayoristaPrincipal: false, esPuntoVillavo: true, modalidad: "RECOGER" }), {});
   }
 });

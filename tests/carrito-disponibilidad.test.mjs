@@ -100,10 +100,25 @@ test("una caída temporal devuelve 503 y nunca vacía ni registra el carrito", a
   });
 });
 
+test("sin cédula el servidor no registra pedidos ni consume reservas del mayorista", async () => {
+  await entorno({}, async llamadas => {
+    for (const cedula of [undefined, "", "  ", "abc", ["12345678"]]) {
+      const respuesta = await confirmar({ json: async () => ({
+        tienda_id: tienda.id, sesion_id: "prueba", confirmacion_id: "pedido-prueba-123",
+        esMayoristaPrincipal: false, cliente: { cedula }, pago: { forma_pago: "TRANSFERENCIA" },
+        productos: [{ producto_id: 1, cantidad: 1, precio_unitario: 65000 }],
+      }) });
+      assert.equal(respuesta.status, 400);
+      assert.match((await respuesta.json()).error, /cédula/);
+    }
+    assert.ok(llamadas.every(({ init }) => !init.method || init.method === "GET"));
+  });
+});
+
 test("el servidor revisa el carrito antes de crear pedidos o consumir reservas", async () => {
   await entorno({ productos: [{ id: 1, activo: true }] }, async llamadas => {
     const respuesta = await confirmar({ json: async () => ({ tienda_id: tienda.id, sesion_id: "prueba",
-      confirmacion_id: "pedido-prueba-123", productos: [{ producto_id: 1 }, { producto_id: 2 }] }) });
+      confirmacion_id: "pedido-prueba-123", cliente: { cedula: "12345678" }, productos: [{ producto_id: 1 }, { producto_id: 2 }] }) });
     assert.equal(respuesta.status, 409);
     const datos = await respuesta.json();
     assert.equal(datos.codigo, "CARRITO_ACTUALIZADO");

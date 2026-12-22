@@ -131,7 +131,7 @@ test("los dos canales de compra a RA aplican el mínimo antes de registrar el pe
         const valores = { subtotal_productos: subtotal, costo_envio_final: 15000, total_pedido: subtotal + 15000 };
         const body = canal === "portal" ? { forma_pago: pago, productos } : {
           tienda_id: tienda.id, sesion_id: "sesion-prueba", confirmacion_id: "pedido-prueba",
-          cliente: { ...cliente, ciudad_id: "CITY", pago_en_casa: "SI HAY PAGO EN CASA" },
+          cliente: { ...cliente, cedula: reintento ? "" : "12345678", ciudad_id: "CITY", pago_en_casa: "SI HAY PAGO EN CASA" },
           pago: { forma_pago: pago }, valores, productos,
         };
         const post = canal === "portal" ? enviar : confirmar;

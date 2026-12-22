@@ -1,6 +1,6 @@
 import { consultarDisponibilidadCarrito } from "../../../lib/catalogo/consultar-carrito.mjs";
 import { tieneTarifa } from "../../../lib/catalogo/ciudades.mjs";
-import { ciudadPermiteContraentrega, permiteContraentrega } from "../../../lib/catalogo/checkout.mjs";
+import { cedulaCompraValida, ciudadPermiteContraentrega, permiteContraentrega } from "../../../lib/catalogo/checkout.mjs";
 import { esMayoristaPrincipal } from "../../../lib/catalogo/reservas-solo-ra.mjs";
 import {pedidoDirectoHabilitado,registrarPedidoDirecto,directRequestKey,buscarPedidoDirecto} from '../../../lib/integraciones/pedidosDirectos.mjs';
 import {revisarPedidosMake,registrarResultadoMake} from "../../../lib/integraciones/pedidosMakeControl.mjs";
@@ -77,6 +77,10 @@ async function procesarPOST(request) {
     if (directo) {
       const existente = await buscarPedidoDirecto(tiendaActual, directRequestKey(pedido, pedido.confirmacion_id));
       if (existente) return Response.json({ ok: true, pedido_id: existente.id, numero_pedido: existente.numero_pedido });
+    }
+    const esPrincipal = esMayoristaPrincipal(tiendaActual);
+    if (esPrincipal && !cedulaCompraValida(pedido.cliente?.cedula)) {
+      return Response.json({ ok: false, error: "Vuelve a «Tus datos» y escribe tu número de cédula." }, { status: 400 });
     }
     if (esRaAccesoriosVillavo(tiendaActual)) {
       const modalidad = String(pedido?.modalidad_entrega || "").toUpperCase();
@@ -162,7 +166,6 @@ async function procesarPOST(request) {
 
     // Comprobar la publicación real antes de reservar, crear o enviar el pedido.
     // Los checkouts antiguos también deben revisar las referencias retiradas.
-    const esPrincipal = esMayoristaPrincipal(tiendaActual);
     const pago = pedido?.pago?.forma_pago;
     const validarContraentrega = esPrincipal && pago === "CONTRA_ENTREGA";
     let disponibilidad;

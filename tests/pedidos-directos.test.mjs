@@ -6,7 +6,7 @@ const {POST}=await import('../app/api/confirmar-pedido/route.js');
 import {checkoutKey,clearCheckoutKey} from '../lib/catalogo/checkout-key.mjs';
 import {directRequestKey} from '../lib/integraciones/pedidosDirectos.mjs';
 const shop={id:'2a6d7ead-6f80-4671-962a-8e8dbfa24dd4',slug:'mayoristas-ra',negocio_id:'business',tipo_tienda:'RA',activa:true};
-const order=()=>({tienda_id:shop.id,sesion_id:'session-example',confirmacion_id:'checkout-example-123',cliente:{nombre:'Prueba',whatsapp:'3201112233',direccion:'Calle 1',ciudad_id:'CITY'},pago:{forma_pago:'TRANSFERENCIA'},valores:{total_pedido:30000},productos:[{producto_id:1,referencia:'RA1',nombre:'Producto',cantidad:2,precio_unitario:10000}]});
+const order=()=>({tienda_id:shop.id,sesion_id:'session-example',confirmacion_id:'checkout-example-123',cliente:{nombre:'Prueba',cedula:'0123456789',whatsapp:'3201112233',direccion:'Calle 1',ciudad_id:'CITY'},pago:{forma_pago:'TRANSFERENCIA'},valores:{total_pedido:30000},productos:[{producto_id:1,referencia:'RA1',nombre:'Producto',cantidad:2,precio_unitario:10000}]});
 test('checkout directo guarda una vez y un reintento no llama Make ni genera otro número',async()=>{
  const previous=globalThis.fetch,oldUrl=process.env.NEXT_PUBLIC_SUPABASE_URL,oldKey=process.env.SUPABASE_SECRET_KEY;
  let created=0,legacy=0;const keys=new Map(),rpc=[];
@@ -30,6 +30,7 @@ test('checkout directo guarda una vez y un reintento no llama Make ni genera otr
   for(let n=0;n<2;n++){const r=await POST({json:async()=>order()});assert.equal(r.status,200);assert.equal((await r.json()).numero_pedido,'REM100');}
   assert.equal(created,1);assert.equal(rpc.length,1);assert.equal(legacy,0);assert.equal(rpc[0].p_tienda_id,shop.id);assert.equal(rpc[0].p_payload.productos[0].infoimagen,'picture');
   assert.equal(rpc[0].p_payload.productos[0].referencia,'RA7126');
+  assert.equal(rpc[0].p_payload.cliente.cedula,'0123456789');
  }finally{globalThis.fetch=previous;if(oldUrl===undefined)delete process.env.NEXT_PUBLIC_SUPABASE_URL;else process.env.NEXT_PUBLIC_SUPABASE_URL=oldUrl;if(oldKey===undefined)delete process.env.SUPABASE_SECRET_KEY;else process.env.SUPABASE_SECRET_KEY=oldKey;}
 });
 test('checkout keys survive a failed request and change after acknowledged purchase or cart edits',async()=>{
