@@ -1,6 +1,6 @@
 import { consultarDisponibilidadCarrito } from "../../../lib/catalogo/consultar-carrito.mjs";
 import { tieneTarifa } from "../../../lib/catalogo/ciudades.mjs";
-import { cedulaCompraValida, ciudadPermiteContraentrega, permiteContraentrega } from "../../../lib/catalogo/checkout.mjs";
+import { OFICINA_PENDIENTE, cedulaCompraValida, ciudadPermiteContraentrega, entregaMayorista, permiteContraentrega } from "../../../lib/catalogo/checkout.mjs";
 import { esMayoristaPrincipal } from "../../../lib/catalogo/reservas-solo-ra.mjs";
 import {pedidoDirectoHabilitado,registrarPedidoDirecto,directRequestKey,buscarPedidoDirecto} from '../../../lib/integraciones/pedidosDirectos.mjs';
 import {revisarPedidosMake,registrarResultadoMake} from "../../../lib/integraciones/pedidosMakeControl.mjs";
@@ -74,8 +74,9 @@ async function procesarPOST(request) {
       return Response.json({ok:false,error:"El servicio de pedidos está temporalmente en mantenimiento. Inténtalo nuevamente."},
         {status:503,headers:{"Retry-After":"120","Cache-Control":"no-store"}});
     }
+    const claveDirecta = directo ? directRequestKey(pedido, pedido.confirmacion_id) : null;
     if (directo) {
-      const existente = await buscarPedidoDirecto(tiendaActual, directRequestKey(pedido, pedido.confirmacion_id));
+      const existente = await buscarPedidoDirecto(tiendaActual, claveDirecta);
       if (existente) return Response.json({ ok: true, pedido_id: existente.id, numero_pedido: existente.numero_pedido });
     }
     const esPrincipal = esMayoristaPrincipal(tiendaActual);
@@ -240,6 +241,22 @@ async function procesarPOST(request) {
           error: "Este destino solo admite transferencia. Revisa el total antes de confirmar." }, { status: 409 });
       }
     }
+    if (esPrincipal) {
+      const cliente = pedido.cliente;
+      const entrega = entregaMayorista(cliente.tipo_entrega, cliente.direccion);
+      if (!entrega) {
+        return Response.json({ ok: false, error: "Revisa la forma de entrega y la dirección de tu pedido." }, { status: 400 });
+      }
+      const ciudadId = String(cliente.ciudad_id || "").trim();
+      if (!ciudadId || ciudadId.length > 150) throw new Error("INVALID_SHIPPING_CITY");
+      // La sucursal y el punto de referencia de otra compra nunca vienen del navegador.
+      pedido = { ...pedido, cliente: {
+        nombre: cliente.nombre, cedula: cliente.cedula, whatsapp: cliente.whatsapp, correo: cliente.correo,
+        ciudad_id: ciudadId, ciudad_departamento: cliente.ciudad_departamento, tiempo_estimado: cliente.tiempo_estimado,
+        ...entrega,
+        direccion: !directo && entrega.tipo_entrega === "OFICINA" ? OFICINA_PENDIENTE : entrega.direccion,
+      }};
+    }
     // ========================================
     // 3. CREAR NÚMERO ÚNICO DEL PEDIDO
     // ========================================
@@ -247,7 +264,7 @@ async function procesarPOST(request) {
     let pedidoCreado;
     if(directo){
       pedidoCreado=await registrarPedidoDirecto({...pedido,tienda_id:tiendaActual.id,productos:productosCompletos},
-        tiendaActual,directRequestKey(pedido,pedido.confirmacion_id));
+        tiendaActual,claveDirecta);
       if (pedidoCreado.retirados) return carritoActualizado(pedidoCreado.retirados);
     }else{
     const respuestaSupabase = await fetch(

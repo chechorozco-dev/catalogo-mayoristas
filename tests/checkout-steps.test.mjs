@@ -86,3 +86,14 @@ test("un destino sin tarifa habilitada bloquea los dos pasos, pero permite recog
     assert.deepEqual(validarDatosCompra({ ...compra, esMayoristaPrincipal: false, esPuntoVillavo: true, modalidad: "RECOGER" }), {});
   }
 });
+
+test("reclamar en oficina requiere una ciudad con tarifa y permite omitir la dirección", () => {
+  const oficina = { ...comprador, tipo_entrega: "OFICINA", direccion: "" };
+  for (const incluirPago of [false, true]) {
+    assert.deepEqual(validarDatosCompra(oficina, { incluirPago }), {});
+    assert.ok(validarDatosCompra({ ...oficina, ciudad: null }, { incluirPago }).ciudad);
+    assert.ok(validarDatosCompra({ ...oficina, ciudad: { ciudad_id: "CITY", costo_envio: null } }, { incluirPago }).ciudad);
+    assert.ok(validarDatosCompra({ ...oficina, tipo_entrega: "DOMICILIO" }, { incluirPago }).direccion);
+    assert.ok(validarDatosCompra({ ...oficina, esMayoristaPrincipal: false }, { incluirPago }).direccion);
+  }
+});
