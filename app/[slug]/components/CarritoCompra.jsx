@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import FotoOptimizada from "../../components/FotoOptimizada";
 import { buscarCiudades, enlaceConsultaFlete, tieneTarifa } from "../../../lib/catalogo/ciudades.mjs";
-import { pasoConErrores, validarDatosCompra } from "../../../lib/catalogo/checkout.mjs";
+import { OFICINA_PENDIENTE, pasoConErrores, validarDatosCompra } from "../../../lib/catalogo/checkout.mjs";
 import "./carrito-compra.css";
 
 const PASOS = ["Productos", "Tus datos", "Confirmar"];
@@ -113,7 +113,7 @@ export default function CarritoCompra({
   carrito, cantidadTotal, totalCarrito, totalPedido, costoEnvio, descuento, envioGratis,
   formatoPrecio, esTiendaRA, esPuntoVillavo, esMayoristaPrincipal, nombreTienda,
   cliente, onCliente, ciudad, onCiudad, ciudades, cargandoCiudades, cargandoPerfil,
-  modalidad, onModalidad, pago, onPago, soloTransferencia, errores, onErrores, enviando, enviado,
+  tipoEntrega, onTipoEntrega, modalidad, onModalidad, pago, onPago, soloTransferencia, errores, onErrores, enviando, enviado,
   onConfirmar, onCerrar, onVaciar, onAumentar, onDisminuir, onEliminar,
   onWhatsapp, whatsappTienda, onPaso, onReintentarCiudades,
 }) {
@@ -126,9 +126,10 @@ export default function CarritoCompra({
   const titulo = useRef(null);
   const envioEnCurso = useRef(false);
   const retiro = esPuntoVillavo && modalidad === "RECOGER";
+  const reclamaEnOficina = esMayoristaPrincipal && tipoEntrega === "OFICINA";
   const consultarFlete = !retiro && ciudad && !tieneTarifa(ciudad);
   const enlaceFlete = consultarFlete ? enlaceConsultaFlete(whatsappTienda, ciudad) : "";
-  const datos = { ...cliente, ciudad, modalidad, pago, esPuntoVillavo, esMayoristaPrincipal };
+  const datos = { ...cliente, ciudad, modalidad, tipo_entrega: tipoEntrega, pago, esPuntoVillavo, esMayoristaPrincipal };
 
   useEffect(() => {
     const anterior = document.activeElement;
@@ -299,7 +300,22 @@ export default function CarritoCompra({
                 </Campo>
                 <Campo nombre="correo" titulo="Correo electrónico (opcional)" error={errores.correo}><input {...atributos("correo")} name="email" type="email" inputMode="email" autoComplete="shipping email" value={cliente.correo} placeholder="Ej. maria@gmail.com" onChange={evento => cambiarCliente("correo", evento.target.value)} /></Campo>
                 {!retiro && <>
-                  <Campo nombre="direccion" titulo="Dirección de entrega" ayuda="Incluye barrio, apartamento o casa, si aplica." error={errores.direccion}><input {...atributos("direccion")} name="street-address" type="text" autoComplete="shipping street-address" value={cliente.direccion} placeholder="Ej. Calle 15 # 20-30, barrio Centro" onChange={evento => cambiarCliente("direccion", evento.target.value)} /></Campo>
+                  {esMayoristaPrincipal && (
+                    <fieldset className="ra-compra__opciones">
+                      <legend>¿Dónde quieres recibir tu pedido?</legend>
+                      {[
+                        ["DOMICILIO", "En mi dirección", "Escribe la dirección de entrega."],
+                        ["OFICINA", "Reclamar en oficina", "Elige tu ciudad. RA Accesorios seleccionará la oficina de la transportadora."],
+                      ].map(([valor, titulo, ayuda]) => (
+                        <label key={valor} className={tipoEntrega === valor ? "ra-compra__seleccionada" : ""}>
+                          <input type="radio" name="tipo_entrega" value={valor} checked={tipoEntrega === valor}
+                            onChange={() => { onTipoEntrega(valor); onErrores({ ...errores, direccion: "", envio: "" }); }} />
+                          <span><strong>{titulo}</strong><small>{ayuda}</small></span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
+                  {!reclamaEnOficina && <Campo nombre="direccion" titulo="Dirección de entrega" ayuda="Incluye barrio, apartamento o casa, si aplica." error={errores.direccion}><input {...atributos("direccion")} maxLength={esMayoristaPrincipal ? 250 : undefined} name="street-address" type="text" autoComplete="shipping street-address" value={cliente.direccion} placeholder="Ej. Calle 15 # 20-30, barrio Centro" onChange={evento => cambiarCliente("direccion", evento.target.value)} /></Campo>}
                   <Ciudad ciudades={ciudades} cargando={cargandoCiudades} seleccionada={ciudad} error={errores.ciudad} onSeleccionar={valor => { onCiudad(valor); onErrores({ ...errores, ciudad: "", envio: "" }); }} />
                   {consultarFlete ? (
                     <div className="ra-compra__nota" role="status">
@@ -318,7 +334,7 @@ export default function CarritoCompra({
           ) : (
             <>
               <div className="ra-compra__intro"><span>Paso 3 de 3</span><h3>Confirma tu pedido</h3><p>Revisa la entrega y el total antes de enviarlo.</p></div>
-              <div className="ra-compra__destino"><div><h4>{retiro ? "Recoges en el local" : "Datos de entrega"}</h4><button type="button" className="ra-compra__enlace" disabled={enviando} onClick={() => irA(1)}>Editar datos</button></div><strong>{cliente.nombre}</strong><span>WhatsApp: {cliente.telefono}</span>{!retiro && <><span>{cliente.direccion}</span><span>{ciudad?.ciudad_departamento}</span></>}</div>
+              <div className="ra-compra__destino"><div><h4>{retiro ? "Recoges en el local" : "Datos de entrega"}</h4><button type="button" className="ra-compra__enlace" disabled={enviando} onClick={() => irA(1)}>Editar datos</button></div><strong>{cliente.nombre}</strong><span>WhatsApp: {cliente.telefono}</span>{!retiro && <><span>{reclamaEnOficina ? OFICINA_PENDIENTE : cliente.direccion}</span><span>{ciudad?.ciudad_departamento}</span></>}</div>
               {esPuntoVillavo ? <p className="ra-compra__nota"><strong>Pago por acordar por WhatsApp.</strong> Te contactaremos para confirmar el pago {retiro ? "y la recogida" : "antes del despacho"}.</p> : (
                 <fieldset className="ra-compra__opciones" id="compra-campo-pago">
                   <legend>¿Cómo quieres pagar?</legend>

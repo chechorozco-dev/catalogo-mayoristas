@@ -1,4 +1,6 @@
 import {pedidoDirectoHabilitado,registrarPedidoDirecto} from '../../../../lib/integraciones/pedidosDirectos.mjs';
+import { OFICINA_PENDIENTE, entregaMayorista } from "../../../../lib/catalogo/checkout.mjs";
+import { esMayoristaPrincipal } from "../../../../lib/catalogo/reservas-solo-ra.mjs";
 import {rpcCarrito} from '../../../../lib/catalogo/sesion-carrito-servidor.mjs';
 import { cookies } from "next/headers";
 import crypto from "crypto";
@@ -555,9 +557,13 @@ for (const item of productosCarrito) {
       {headers:{apikey:supabaseSecret},cache:'no-store'});
     if(!storeResponse.ok)throw Error('No se pudo verificar la tienda del carrito.');
     const store=(await storeResponse.json())[0];
+    const direccionCarrito = (carrito.direccion_cliente || "").trim();
+    const entrega = esMayoristaPrincipal(store)
+      ? entregaMayorista(direccionCarrito === OFICINA_PENDIENTE ? "OFICINA" : "DOMICILIO", direccionCarrito)
+      : null;
     if(store?.activa&&await pedidoDirectoHabilitado(store)){
       const direct=await registrarPedidoDirecto({tienda_id:store.id,sesion_id:access?.device_session || carrito.sesion_id,
-       cliente:{nombre:carrito.nombre_cliente||'',cedula:carrito.cedula_cliente||'',whatsapp:carrito.telefono_cliente||'',correo:carrito.correo_cliente||'',direccion:carrito.direccion_cliente||'',ciudad_id:ciudadEncontrada?.ciudad_id||''},
+       cliente:{nombre:carrito.nombre_cliente||'',cedula:carrito.cedula_cliente||'',whatsapp:carrito.telefono_cliente||'',correo:carrito.correo_cliente||'',direccion:direccionCarrito,...entrega,ciudad_id:ciudadEncontrada?.ciudad_id||''},
        pago:{forma_pago:formaPago},productos:productosCompletos},store,'cart:'+carrito.id);
       return Response.json({ok:true,mensaje:'Pedido registrado en WhatsApp Lab.',pedido_id:direct.id,numero_pedido:direct.numero_pedido,total_pedido:totalPedido});
     }
@@ -635,8 +641,8 @@ for (const item of productosCarrito) {
         correo:
           carrito.correo_cliente || "",
 
-        direccion:
-          carrito.direccion_cliente || "",
+        ...(entrega ? { tipo_entrega: entrega.tipo_entrega } : {}),
+        direccion: direccionCarrito,
 
         ciudad_id:
           ciudadEncontrada?.ciudad_id || "",

@@ -114,3 +114,42 @@ test("si se deshabilitó el destino después de seleccionarlo se pide revisar el
   assert.match((await respuesta.json()).error, /flete por WhatsApp/);
   assert.deepEqual(escrituras, ["ra_web_order_enqueue_cart"]);
 });
+
+test("el pedido directo conserva la entrega elegida para esa compra", async t => {
+  t.mock.property(process, "env", { ...process.env, NEXT_PUBLIC_SUPABASE_URL: "https://catalogo.test", SUPABASE_SECRET_KEY: "prueba" });
+  const filas = {
+    tiendas: [shop], ra_web_order_control: [{ mode: "direct", tienda_id: shop.id, negocio_id: shop.negocio_id }],
+    ra_web_orders: [], tienda_productos: [], productos: [{ id: 1, activo: true, referencia: "RA1" }],
+  };
+  const guardados = [];
+  t.mock.method(globalThis, "fetch", async (url, opciones) => {
+    const ruta = new URL(url).pathname.split("/").pop();
+    if (ruta === "ra_web_order_enqueue_cart") {
+      guardados.push(JSON.parse(opciones.body).p_payload.cliente);
+      return Response.json({ id: "pedido", numero_pedido: "TEST01" });
+    }
+    if (ruta === "ra_webpush_events") return new Response(null, { status: 201 });
+    return Response.json(filas[ruta], { headers: { "content-range": filas[ruta].length ? "0-0/1" : "*/0" } });
+  });
+  async function confirmar(datos) {
+    const p = order();
+    p.cliente = { ...p.cliente, oficina_entrega: { name: "Oficina vieja" }, oficina_preferida: "Anterior", ...datos };
+    return POST({ json: async () => p });
+  }
+  for (const tipo_entrega of ["DOMICILIO", undefined, "OFICINA"]) {
+    const respuesta = await confirmar({ tipo_entrega, direccion: " Calle nueva 15 " });
+    assert.equal(respuesta.status, 200);
+    const cliente = guardados.at(-1);
+    assert.equal(cliente.tipo_entrega, tipo_entrega ?? "DOMICILIO");
+    assert.equal(cliente.direccion, tipo_entrega === "OFICINA" ? "" : "Calle nueva 15");
+    assert.equal(cliente.ciudad_id, "CITY");
+    assert.equal(cliente.oficina_entrega, undefined);
+    assert.equal(cliente.oficina_preferida, undefined);
+  }
+  for (const datos of [
+    { tipo_entrega: "DOMICILIO", direccion: " " },
+    { tipo_entrega: "OFICINA", ciudad_id: "" },
+    { tipo_entrega: "DESCONOCIDA" },
+  ]) assert.equal((await confirmar(datos)).status, 400);
+  assert.equal(guardados.length, 3);
+});

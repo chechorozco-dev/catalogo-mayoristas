@@ -68,10 +68,10 @@ export async function authorizeCustomerProfile(request,tiendaId){
  const phone=normalizedPhone(auth.telefono);
  if(!phone)return null;
  const found=auth.contacto_id?await rows("whatsapp_contacts",{
-  select:"id,wa_id,nombre_personalizado,nombre,cedula,direccion,ciudad,departamento,ciudad_id,correo,telefono_llamadas,transportadora_preferida",
+  select:"id,wa_id,nombre_personalizado,nombre,cedula,direccion,ciudad,departamento,ciudad_id,correo,telefono_llamadas,transportadora_preferida,tipo_entrega",
   id:"eq."+auth.contacto_id,wa_id:"eq."+phone,limit:"1"
  }):await rows("whatsapp_contacts",{
-  select:"id,wa_id,nombre_personalizado,nombre,cedula,direccion,ciudad,departamento,ciudad_id,correo,telefono_llamadas,transportadora_preferida",
+  select:"id,wa_id,nombre_personalizado,nombre,cedula,direccion,ciudad,departamento,ciudad_id,correo,telefono_llamadas,transportadora_preferida,tipo_entrega",
   wa_id:"eq."+phone,limit:"1"
  });
  return {auth,profile:found?.[0]||null,phone};
@@ -88,7 +88,7 @@ export async function GET(request){
   return Response.json({ok:true,profile:{
     nombre:profile?.nombre_personalizado||auth.nombre||profile?.nombre||"",
     whatsapp:phone,telefono_llamadas:profile?.telefono_llamadas||"",
-    cedula:profile?.cedula||"",direccion:profile?.direccion||"",
+    cedula:profile?.cedula||"",direccion:profile?.direccion||"",tipo_entrega:profile?.tipo_entrega||"",
     correo:profile?.correo||"",ciudad_id:profile?.ciudad_id||"",
     ciudad:profile?.ciudad||"",departamento:profile?.departamento||"",
     transportadora_preferida:profile?.transportadora_preferida||""

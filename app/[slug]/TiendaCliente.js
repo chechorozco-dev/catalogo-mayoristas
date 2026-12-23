@@ -13,7 +13,7 @@ import CarritoCompra from "./components/CarritoCompra";
 import useDisponibilidadCarrito from "./components/useDisponibilidadCarrito";
 import { cantidadPorProducto, quitarReservasVencidas } from "../../lib/catalogo/reservas-carrito.mjs";
 import { actualizarPreciosCarrito, confirmarCarritoVigente, identidadItemCarrito, quitarProductosRetirados } from "../../lib/catalogo/carrito-disponibilidad.mjs";
-import { permiteContraentrega, validarDatosCompra } from "../../lib/catalogo/checkout.mjs";
+import { OFICINA_PENDIENTE, permiteContraentrega, validarDatosCompra } from "../../lib/catalogo/checkout.mjs";
 import { fotosProducto } from "../../lib/catalogo/pdf-layout.mjs";
 import {agruparProductosWeb,seleccionarProductoAgrupado,actualizarProductoAgrupado} from "../../lib/catalogo/grupos-variantes.mjs";
 
@@ -357,6 +357,9 @@ const [cedulaCliente, setCedulaCliente] = useState("");
 const [telefonoCliente, setTelefonoCliente] = useState("");
 const [correoCliente, setCorreoCliente] = useState("");
 const [direccionCliente, setDireccionCliente] = useState("");
+const [tipoEntrega, setTipoEntrega] = useState("DOMICILIO");
+const reclamaEnOficina = esMayoristaPrincipal && tipoEntrega === "OFICINA";
+const direccionSeguimiento = reclamaEnOficina ? OFICINA_PENDIENTE : direccionCliente.trim();
 const [perfilAutorizado, setPerfilAutorizado] = useState(null);
 const [cargandoPerfilAutorizado, setCargandoPerfilAutorizado] = useState(false);
   const [erroresCompra, setErroresCompra] = useState({});
@@ -426,7 +429,9 @@ useEffect(()=>{
    setCedulaCliente(current => current || (esMayoristaPrincipal ? cedulaGuardada.replace(/[.\s]/g, "") : cedulaGuardada));
    setTelefonoCliente(current=>current||profile.telefono_llamadas||profile.whatsapp||"");
    setCorreoCliente(current=>current||profile.correo||"");
-   setDireccionCliente(current=>current||profile.direccion||"");
+   if (!esMayoristaPrincipal || (profile.tipo_entrega !== "OFICINA" && profile.direccion !== OFICINA_PENDIENTE)) {
+     setDireccionCliente(current=>current||profile.direccion||"");
+   }
   }catch(error){console.warn("No se pudo cargar la ficha guardada.");}
   finally{if(active)setCargandoPerfilAutorizado(false);}
  })();
@@ -777,8 +782,7 @@ telefono_cliente:
 correo_cliente:
   correoCliente.trim(),
 
-direccion_cliente:
-  direccionCliente.trim(),
+direccion_cliente: direccionSeguimiento,
 
 ciudad:
   ciudadSeleccionada
@@ -808,7 +812,7 @@ ciudad:
   telefonoCliente,
   correoCliente,
   cedulaCliente,
-  direccionCliente,
+  direccionSeguimiento,
   ciudadSeleccionada,
   formaPago,
   pagoElegido,
@@ -1430,7 +1434,7 @@ const telefonoNormalizado =
 
 const nuevosErrores = validarDatosCompra({
   nombre: nombreCliente, telefono: telefonoCliente, direccion: direccionCliente,
-  cedula: cedulaCliente, esMayoristaPrincipal,
+  cedula: cedulaCliente, esMayoristaPrincipal, tipo_entrega: tipoEntrega,
   correo: retiroVillavo ? "" : correoCliente, ciudad: ciudadSeleccionada,
   modalidad: modalidadEntrega, pago: formaPago, esPuntoVillavo,
 });
@@ -1451,7 +1455,8 @@ confirmacionEnCurso.current = true;
 
       correo: correoCliente.trim(),
 
-      direccion: retiroVillavo ? "RECOGEN EN LOCAL" : direccionCliente.trim(),
+      ...(esMayoristaPrincipal ? { tipo_entrega: tipoEntrega } : {}),
+      direccion: retiroVillavo ? "RECOGEN EN LOCAL" : reclamaEnOficina ? "" : direccionCliente.trim(),
 
       // MUY IMPORTANTE:
       // este es el ID EXACTO que viene de Supabase/AppSheet
@@ -1590,8 +1595,7 @@ telefono_cliente:
 correo_cliente:
   correoCliente.trim(),
 
-direccion_cliente:
-  direccionCliente.trim(),
+direccion_cliente: direccionSeguimiento,
 
 ciudad:
   ciudadSeleccionada
@@ -1625,7 +1629,8 @@ if(perfilAutorizado?.whatsapp&&(
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({
         tienda_id:tiendaId,nombre:nombreCliente.trim(),
-        cedula:cedulaCliente.trim(),direccion:direccionCliente.trim(),
+        cedula:cedulaCliente.trim(),
+        ...(!reclamaEnOficina ? { direccion: direccionCliente.trim() } : {}),
         correo:correoCliente.trim(),ciudad_id:ciudadSeleccionada?.ciudad_id||"",
         telefono_llamadas:telefonoNormalizado
       })
@@ -2870,6 +2875,7 @@ try {
     ciudades={ciudadesEnvio} cargandoCiudades={cargandoCiudades}
     onReintentarCiudades={() => setIntentoCiudades(actual => actual + 1)}
     cargandoPerfil={cargandoPerfilAutorizado}
+    tipoEntrega={tipoEntrega} onTipoEntrega={setTipoEntrega}
     modalidad={modalidadEntrega} onModalidad={setModalidadEntrega}
     pago={formaPago} onPago={setFormaPago} soloTransferencia={soloTransferencia}
     errores={erroresCompra} onErrores={setErroresCompra}
@@ -2880,7 +2886,7 @@ try {
       setErroresCompra({});
       if (pedidoEnviado) {
         if(carritoCompartido){window.location.reload();return;}
-        setPedidoEnviado(false); setFormaPago(""); setModalidadEntrega("");
+        setPedidoEnviado(false); setFormaPago(""); setModalidadEntrega(""); setTipoEntrega("DOMICILIO");
       }
     }}
     onVaciar={vaciarCarrito} onAumentar={aumentarCantidad}

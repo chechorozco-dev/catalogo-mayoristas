@@ -289,9 +289,7 @@ correo_cliente:
 
 direccion_cliente:
   String(
-    direccion_cliente ||
-      carritoExistente?.direccion_cliente ||
-      ""
+    Object.hasOwn(body, "direccion_cliente") ? direccion_cliente || "" : carritoExistente?.direccion_cliente || ""
   ).slice(0, 300) || null,
 
 ciudad:
