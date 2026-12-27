@@ -2,14 +2,17 @@
 
 import { useEffect } from "react";
 import FotoOptimizada from "../../components/FotoOptimizada";
+import BotonDescargarFoto from "./BotonDescargarFoto";
 import { fotosProducto } from "../../../lib/catalogo/pdf-layout.mjs";
 
 export default function GaleriaProducto({
   producto,
+  permitirDescarga = false,
   indiceFoto,
   setIndiceFoto,
 }) {
   const fotos = fotosProducto(producto);
+  const fotoActual = fotos[indiceFoto] || fotos[0];
 
   useEffect(() => {
     if (indiceFoto >= fotos.length) {
@@ -53,9 +56,17 @@ export default function GaleriaProducto({
     <div className="galeria-producto">
       <FotoOptimizada
           width={1400} height={1400} sizes="(max-width: 768px) 100vw, 800px" quality={85} loading="eager"
-        src={fotos[indiceFoto] || fotos[0]}
+        src={fotoActual}
         alt={producto.nombre}
       />
+      {permitirDescarga && (
+        <BotonDescargarFoto
+          key={fotoActual}
+          src={fotoActual}
+          referencia={producto.referencia}
+          numero={fotos.indexOf(fotoActual) + 1}
+        />
+      )}
 
       {fotos.length > 1 && (
         <>

@@ -8,6 +8,7 @@ import FotoOptimizada from "../components/FotoOptimizada";
 import { limpiarTexto, formatoPrecio as formatoPrecioMoneda, limpiarWhatsapp, normalizarTelefonoColombia, obtenerColorTexto } from "../../lib/catalogo/formatos.mjs";
 import { productoPerteneceCategoria, obtenerTipoProducto } from "../../lib/catalogo/categorias.mjs";
 import AvisoDisponibilidad from "./components/AvisoDisponibilidad";
+import BotonDescargarFoto from "./components/BotonDescargarFoto";
 import GaleriaProducto from "./components/GaleriaProducto";
 import CarritoCompra from "./components/CarritoCompra";
 import useDisponibilidadCarrito from "./components/useDisponibilidadCarrito";
@@ -2337,6 +2338,14 @@ try {
                   key={producto.id}
                 >
                   <div className="imagen-contenedor">
+                    {esMayoristaPrincipal && fotoActual && (
+                      <BotonDescargarFoto
+                        key={fotoActual}
+                        src={fotoActual}
+                        referencia={producto.referencia}
+                        numero={fotos.indexOf(fotoActual) + 1}
+                      />
+                    )}
                     <button type="button"
                       className={`boton-favorito ${favoritosIds.has(String(producto.id)) ? "activo" : ""}`}
                       aria-label={favoritosIds.has(String(producto.id)) ? `Quitar ${producto.nombre} de favoritos` : `Guardar ${producto.nombre} en favoritos`}
@@ -2651,6 +2660,7 @@ try {
 
             <GaleriaProducto
               producto={productoSeleccionado}
+              permitirDescarga={esMayoristaPrincipal}
               indiceFoto={indiceFoto}
               setIndiceFoto={setIndiceFoto}
             />
@@ -4078,8 +4088,27 @@ height: 60px;
         .filtro-favoritos > span:first-child { color:#b83a58; font-size:20px; }
         .contador-favoritos { min-width:20px; padding:2px 5px; border-radius:20px; background:rgba(128,128,128,.12); font-size:12px; }
         .ayuda-favoritos { font-size:11px; color:#777; }
-        .boton-favorito { position:absolute; z-index:3; top:10px; right:10px; width:36px; height:36px; display:flex; align-items:center; justify-content:center; border:1px solid #e8e8e8; border-radius:50%; background:rgba(255,255,255,.95); color:#994a60; font-size:26px; line-height:1; box-shadow:0 2px 8px rgba(0,0,0,.11); }
+        .boton-favorito, .boton-descargar-foto {
+          position:absolute; z-index:3; top:10px; width:36px; height:36px;
+          display:flex; align-items:center; justify-content:center;
+          border:1px solid #e8e8e8; border-radius:50%; background:rgba(255,255,255,.95);
+          box-shadow:0 2px 8px rgba(0,0,0,.11);
+        }
+        .boton-favorito { right:10px; color:#994a60; font-size:26px; line-height:1; }
         .boton-favorito.activo { color:#d42959; }
+        .boton-descargar-foto { left:10px; padding:0; color:#705097; }
+        .boton-descargar-foto::after { content:""; position:absolute; inset:-4px; border-radius:50%; }
+        .boton-descargar-foto:focus-visible { outline:3px solid #705097; outline-offset:2px; }
+        .boton-descargar-foto:disabled { cursor:progress; }
+        @media (prefers-reduced-motion: no-preference) {
+          .boton-descargar-foto:disabled svg { animation:girar-descarga .8s linear infinite; }
+        }
+        @keyframes girar-descarga { to { transform:rotate(360deg); } }
+        .guardar-foto { width:min(92vw,480px); border:0; border-radius:16px; text-align:center; }
+        .guardar-foto::backdrop { background:rgba(0,0,0,.55); }
+        .guardar-foto p { margin:0 0 12px; font-size:15px; line-height:1.4; }
+        .guardar-foto img { display:block; width:100%; height:auto; max-height:60vh; object-fit:contain; }
+        .guardar-foto button { margin-top:12px; padding:12px 24px; border:0; border-radius:22px; color:white; background:#705097; }
 
         /* PRODUCTOS */
 
